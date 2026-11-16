@@ -63,6 +63,11 @@ public class AccountService {
     }
 
     @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<Account> list(org.springframework.data.domain.Pageable pageable) {
+        return accountRepository.findAll(pageable);
+    }
+
+    @Transactional(readOnly = true)
     public Account get(UUID id) {
         return accountRepository.findById(id).orElseThrow(() -> new AccountNotFoundException("Conta não encontrada"));
     }
@@ -78,5 +83,13 @@ public class AccountService {
     public long ledgerSum(UUID accountId) {
         get(accountId);
         return entryRepository.sumSignedByAccount(accountId);
+    }
+
+    @Transactional(readOnly = true)
+    public com.coreledger.api.dto.GlobalIntegrityResponse globalIntegrity() {
+        long credits = entryRepository.sumTotalCredits();
+        long debits = entryRepository.sumTotalDebits();
+        long net = credits - debits;
+        return new com.coreledger.api.dto.GlobalIntegrityResponse(credits, debits, net, net == 0);
     }
 }

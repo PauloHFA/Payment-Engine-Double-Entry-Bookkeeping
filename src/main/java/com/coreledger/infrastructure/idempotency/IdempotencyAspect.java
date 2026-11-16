@@ -15,12 +15,18 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.HexFormat;
 
 /**
- * Idempotência via Redis (SETNX + TTL).
- * Estados: IN_PROGRESS (409), COMPLETED|status|json (reenvio devolve a resposta original),
- * FAILED|mensagem (erro de negócio, reenvio devolve 422). Falhas transitórias liberam a chave.
+ * Idempotência via Redis (SETNX + TTL) com validação de fingerprint do payload.
+ * Estados v2:
+ *  - IN_PROGRESS|<hash> (409)
+ *  - COMPLETED|<hash>|<status>|<json> (reenvio com mesmo payload devolve resposta original)
+ *  - FAILED|<hash>|<mensagem> (erro determinístico; reenvio devolve 422)
+ * Também aceita formato legado sem hash. Falhas transitórias liberam a chave.
  */
 @Aspect
 @Component
@@ -44,17 +50,23 @@ public class IdempotencyAspect {
         if (key == null || key.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cabeçalho Idempotency-Key ausente.");
         }
+        String requestHash = computeArgsHash(pjp.getArgs());
         String redisKey = PREFIX + key;
-        Boolean acquired = redisTemplate.opsForValue().setIfAbsent(redisKey, "IN_PROGRESS", TTL);
+        String initialValue = requestHash.isEmpty() ? "IN_PROGRESS" : "IN_PROGRESS|" + requestHash;
+
+        Boolean acquired = redisTemplate.opsForValue().setIfAbsent(redisKey, initialValue, TTL);
         if (Boolean.FALSE.equals(acquired)) {
-            return replay(redisTemplate.opsForValue().get(redisKey));
+            return replay(redisTemplate.opsForValue().get(redisKey), requestHash);
         }
         try {
             Object response = pjp.proceed();
-            redisTemplate.opsForValue().set(redisKey, serialize(response), TTL);
+            redisTemplate.opsForValue().set(redisKey, serialize(response, requestHash), TTL);
             return response;
-        } catch (BusinessRuleException ex) {
-            redisTemplate.opsForValue().set(redisKey, "FAILED|" + ex.getMessage(), TTL);
+        } catch (BusinessRuleException | IllegalArgumentException ex) {
+            String failedValue = requestHash.isEmpty()
+                    ? "FAILED|" + ex.getMessage()
+                    : "FAILED|" + requestHash + "|" + ex.getMessage();
+            redisTemplate.opsForValue().set(redisKey, failedValue, TTL);
             throw ex;
         } catch (Throwable ex) {
             redisTemplate.delete(redisKey);
@@ -62,26 +74,78 @@ public class IdempotencyAspect {
         }
     }
 
-    private Object replay(String state) throws Exception {
+    private Object replay(String state, String requestHash) throws Exception {
         if (state == null || "IN_PROGRESS".equals(state)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Transação já está em processamento.");
         }
-        if (state.startsWith("FAILED|")) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, state.substring("FAILED|".length()));
+        if (state.startsWith("IN_PROGRESS|")) {
+            String storedHash = state.substring("IN_PROGRESS|".length());
+            verifyHashMatches(storedHash, requestHash);
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Transação já está em processamento.");
         }
-        // COMPLETED|<status>|<json>
-        String[] parts = state.split("\\|", 3);
-        return ResponseEntity.status(Integer.parseInt(parts[1]))
-                .header("Idempotent-Replayed", "true")
-                .header("Content-Type", "application/json")
-                .body(objectMapper.readTree(parts[2]));
+        if (state.startsWith("FAILED|")) {
+            String rest = state.substring("FAILED|".length());
+            int sep = rest.indexOf('|');
+            if (sep > 0 && looksLikeHash(rest.substring(0, sep))) {
+                verifyHashMatches(rest.substring(0, sep), requestHash);
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, rest.substring(sep + 1));
+            }
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, rest);
+        }
+        // COMPLETED|<hash>|<status>|<json> ou legado COMPLETED|<status>|<json>
+        String[] parts = state.split("\\|", 4);
+        if (parts.length == 4 && looksLikeHash(parts[1])) {
+            verifyHashMatches(parts[1], requestHash);
+            return buildReplayedResponse(Integer.parseInt(parts[2]), parts[3]);
+        }
+        String[] legacy = state.split("\\|", 3);
+        return buildReplayedResponse(Integer.parseInt(legacy[1]), legacy[2]);
     }
 
-    private String serialize(Object response) throws Exception {
-        if (response instanceof ResponseEntity<?> entity) {
-            return "COMPLETED|" + entity.getStatusCode().value() + "|" + objectMapper.writeValueAsString(entity.getBody());
+    private ResponseEntity<?> buildReplayedResponse(int statusCode, String jsonBody) throws Exception {
+        return ResponseEntity.status(statusCode)
+                .header("Idempotent-Replayed", "true")
+                .header("Content-Type", "application/json")
+                .body(objectMapper.readTree(jsonBody));
+    }
+
+    private void verifyHashMatches(String storedHash, String currentHash) {
+        if (!storedHash.isEmpty() && !currentHash.isEmpty() && !storedHash.equals(currentHash)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Chave de idempotência reutilizada com payload divergente.");
         }
-        return "COMPLETED|200|" + objectMapper.writeValueAsString(response);
+    }
+
+    private boolean looksLikeHash(String token) {
+        return token.length() == 64 && token.chars().allMatch(c ->
+                (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
+    }
+
+    private String computeArgsHash(Object[] args) {
+        if (args == null || args.length == 0) {
+            return "";
+        }
+        try {
+            byte[] serialized = objectMapper.writeValueAsBytes(args);
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(serialized);
+            return HexFormat.of().formatHex(digest);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private String serialize(Object response, String requestHash) throws Exception {
+        int status = 200;
+        Object body = response;
+        if (response instanceof ResponseEntity<?> entity) {
+            status = entity.getStatusCode().value();
+            body = entity.getBody();
+        }
+        String json = objectMapper.writeValueAsString(body);
+        if (requestHash.isEmpty()) {
+            return "COMPLETED|" + status + "|" + json;
+        }
+        return "COMPLETED|" + requestHash + "|" + status + "|" + json;
     }
 
     private HttpServletRequest currentRequest() {

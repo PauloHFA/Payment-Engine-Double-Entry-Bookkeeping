@@ -29,7 +29,7 @@ import java.util.UUID;
  * dispensando a necessidade de um servidor OAuth2 externo (ex: Keycloak) ativo.
  */
 @Configuration
-@ConditionalOnProperty(name = "coreledger.dev-auth.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "coreledger.dev-auth.enabled", havingValue = "true", matchIfMissing = false)
 public class DevSecurityConfig {
 
     private final RSAKey rsaJwk;

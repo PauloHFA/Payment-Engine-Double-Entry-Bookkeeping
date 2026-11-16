@@ -59,4 +59,32 @@ class OutboxConsumerTest {
 
         assertThat(meterRegistry.get("ledger.events.consumed").counter().count()).isEqualTo(1.0);
     }
+
+    @Test
+    @DisplayName("Ignora mensagem duplicada com mesmo messageId usando deduplicação Redis")
+    @SuppressWarnings("unchecked")
+    void deduplicatesRepeatedMessageId() {
+        org.springframework.data.redis.core.StringRedisTemplate redis =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        org.springframework.data.redis.core.ValueOperations<String, String> ops =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
+        org.mockito.Mockito.when(redis.opsForValue()).thenReturn(ops);
+        org.mockito.Mockito.when(ops.setIfAbsent(
+                org.mockito.ArgumentMatchers.eq("coreledger:outbox:consumed:msg-1"),
+                org.mockito.ArgumentMatchers.eq("1"),
+                org.mockito.ArgumentMatchers.any(java.time.Duration.class)))
+                .thenReturn(true, false);
+
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<org.springframework.data.redis.core.StringRedisTemplate> provider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.mockito.Mockito.when(provider.getIfAvailable()).thenReturn(redis);
+
+        OutboxConsumer dedupConsumer = new OutboxConsumer(meterRegistry, provider);
+        dedupConsumer.onMessage("{}", "tr-1", "msg-1");
+        dedupConsumer.onMessage("{}", "tr-1", "msg-1");
+
+        assertThat(meterRegistry.get("ledger.events.consumed").counter().count()).isEqualTo(1.0);
+        assertThat(meterRegistry.get("ledger.events.deduplicated").counter().count()).isEqualTo(1.0);
+    }
 }

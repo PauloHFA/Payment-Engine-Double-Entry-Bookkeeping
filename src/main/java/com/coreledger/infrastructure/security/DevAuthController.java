@@ -14,7 +14,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/auth")
-@ConditionalOnProperty(name = "coreledger.dev-auth.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "coreledger.dev-auth.enabled", havingValue = "true", matchIfMissing = false)
 @Tag(name = "Autenticação (Desenvolvimento)", description = "Geração de tokens JWT locais para testes no Swagger")
 public class DevAuthController {
 

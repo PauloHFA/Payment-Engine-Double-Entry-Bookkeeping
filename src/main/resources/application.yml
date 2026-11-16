@@ -48,7 +48,7 @@ management:
         include: health,info,prometheus,metrics
   endpoint:
     health:
-      show-details: always
+      show-details: when-authorized
       probes:
         enabled: true
   tracing:
@@ -59,6 +59,8 @@ management:
       application: ${spring.application.name}
 
 coreledger:
+  dev-auth:
+    enabled: ${CORELEDGER_DEV_AUTH_ENABLED:false}
   acquirer:
     base-url: ${ACQUIRER_URL:http://localhost:9100}
     connect-timeout: 1s
@@ -66,6 +68,7 @@ coreledger:
   outbox:
     poll-ms: 1000
     batch-size: 50
+    max-retries: ${OUTBOX_MAX_RETRIES:5}
   lock:
     wait-seconds: 15
     lease-seconds: 30
@@ -79,6 +82,8 @@ resilience4j:
         failureRateThreshold: 50
         waitDurationInOpenState: 15s
         permittedNumberOfCallsInHalfOpenState: 5
+        ignoreExceptions:
+          - com.coreledger.domain.exception.BusinessRuleException
   retry:
     instances:
       acquirerGateway:
@@ -88,6 +93,7 @@ resilience4j:
         exponentialBackoffMultiplier: 2
         ignoreExceptions:
           - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+          - com.coreledger.domain.exception.BusinessRuleException
 
 springdoc:
   swagger-ui:

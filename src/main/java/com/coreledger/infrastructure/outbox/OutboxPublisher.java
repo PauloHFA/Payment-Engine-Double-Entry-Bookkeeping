@@ -2,6 +2,7 @@ package com.coreledger.infrastructure.outbox;
 
 import com.coreledger.domain.model.OutboxEvent;
 import com.coreledger.domain.repository.OutboxRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -67,7 +68,9 @@ public class OutboxPublisher {
                 } else {
                     log.warn("Falha ao publicar evento outbox {} (tentativa {}/{}): {}",
                             event.getId(), event.getRetryCount(), maxRetries, ex.getMessage());
-                    break; // preserva a ordem se a falha for de conectividade temporária
+                    if (!(ex instanceof JsonProcessingException)) {
+                        break; // preserva a ordem apenas para falhas transitórias de conectividade
+                    }
                 }
             }
         }

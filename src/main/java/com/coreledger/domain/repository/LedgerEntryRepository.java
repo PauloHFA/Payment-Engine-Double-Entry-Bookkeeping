@@ -23,4 +23,10 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, UUID> 
             from LedgerEntry e where e.accountId = :accountId
             """)
     long sumSignedByAccount(@Param("accountId") UUID accountId);
+
+    @Query("select coalesce(sum(e.amountCents), 0) from LedgerEntry e where e.entryType = 'CREDIT'")
+    long sumTotalCredits();
+
+    @Query("select coalesce(sum(e.amountCents), 0) from LedgerEntry e where e.entryType = 'DEBIT'")
+    long sumTotalDebits();
 }

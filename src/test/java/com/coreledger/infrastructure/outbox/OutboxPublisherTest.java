@@ -102,4 +102,23 @@ class OutboxPublisherTest {
 
         verifyNoInteractions(rabbitTemplate);
     }
+
+    @Test
+    @DisplayName("JSON corrompido em um evento não bloqueia publicação dos eventos válidos seguintes do lote")
+    void malformedPayloadDoesNotBlockSubsequentEventsInBatch() {
+        OutboxEvent bad = new OutboxEvent("TRANSACTION", "tx-bad", "TransactionCompleted", "{invalid-json");
+        OutboxEvent good = new OutboxEvent("TRANSACTION", "tx-good", "TransactionCompleted", "{\"transactionId\":\"tx-good\"}");
+
+        when(outboxRepository.lockPendingBatch(10)).thenReturn(List.of(bad, good));
+        doAnswer(invocation -> {
+            RabbitOperations.OperationsCallback<?> callback = invocation.getArgument(0);
+            RabbitOperations ops = mock(RabbitOperations.class);
+            return callback.doInRabbit(ops);
+        }).when(rabbitTemplate).invoke(any());
+
+        outboxPublisher.publishPending();
+
+        assertThat(bad.getRetryCount()).isEqualTo(1);
+        assertThat(good.getStatus()).isEqualTo(OutboxEvent.PROCESSED);
+    }
 }

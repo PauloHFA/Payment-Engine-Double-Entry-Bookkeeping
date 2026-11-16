@@ -145,4 +145,31 @@ class IdempotencyAspectTest {
         assertThatThrownBy(() -> aspect.checkIdempotency(pjp)).isInstanceOf(BusinessRuleException.class);
         verify(valueOperations).set(eq(redisKey), eq("FAILED|Conta bloqueada"), any(Duration.class));
     }
+
+    @Test
+    @DisplayName("Rejeita com 422 quando a mesma Idempotency-Key é reutilizada com payload divergente")
+    void rejectsPayloadMismatchWith422() throws Throwable {
+        mockRequest("K-HASH");
+        String redisKey = IdempotencyAspect.PREFIX + "K-HASH";
+
+        ProceedingJoinPoint firstPjp = mock(ProceedingJoinPoint.class);
+        when(firstPjp.getArgs()).thenReturn(new Object[]{Map.of("amountCents", 1000)});
+        when(valueOperations.setIfAbsent(eq(redisKey), startsWith("IN_PROGRESS|"), any(Duration.class))).thenReturn(true);
+        when(firstPjp.proceed()).thenReturn(ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", "tx-1")));
+
+        aspect.checkIdempotency(firstPjp);
+
+        org.mockito.ArgumentCaptor<String> storedCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).set(eq(redisKey), storedCaptor.capture(), any(Duration.class));
+        String storedCompleted = storedCaptor.getValue();
+
+        ProceedingJoinPoint secondPjp = mock(ProceedingJoinPoint.class);
+        when(secondPjp.getArgs()).thenReturn(new Object[]{Map.of("amountCents", 9999)});
+        when(valueOperations.setIfAbsent(eq(redisKey), startsWith("IN_PROGRESS|"), any(Duration.class))).thenReturn(false);
+        when(valueOperations.get(redisKey)).thenReturn(storedCompleted);
+
+        assertThatThrownBy(() -> aspect.checkIdempotency(secondPjp))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
+    }
 }

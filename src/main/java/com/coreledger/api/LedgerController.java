@@ -1,5 +1,6 @@
 package com.coreledger.api;
 
+import com.coreledger.api.dto.GlobalIntegrityResponse;
 import com.coreledger.api.dto.IntegrityResponse;
 import com.coreledger.api.dto.LedgerEntryResponse;
 import com.coreledger.domain.service.AccountService;
@@ -62,5 +63,11 @@ public class LedgerController {
         long balance = accountService.get(accountId).getBalanceCents();
         long sum = accountService.ledgerSum(accountId);
         return new IntegrityResponse(accountId, balance, sum, balance == sum);
+    }
+
+    @GetMapping("/integrity")
+    @Operation(summary = "Verifica a invariante global de soma zero do razão (SUM(CREDIT) == SUM(DEBIT)). Exige escopo ledger:read.")
+    public GlobalIntegrityResponse globalIntegrity() {
+        return accountService.globalIntegrity();
     }
 }

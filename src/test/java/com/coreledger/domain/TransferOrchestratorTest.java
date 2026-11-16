@@ -123,4 +123,36 @@ class TransferOrchestratorTest {
 
         verifyNoInteractions(transferService);
     }
+
+    @Test
+    @DisplayName("EXTERNAL com saldo insuficiente falha na pré-validação e não chama adquirente")
+    void externalTransferDoesNotCallAcquirerWhenBalanceInsufficient() {
+        UUID source = UUID.randomUUID();
+        UUID target = UUID.randomUUID();
+
+        doThrow(new com.coreledger.domain.exception.InsufficientBalanceException("Saldo insuficiente"))
+                .when(transferService).validateAccountsAndBalance(source, target, 10_000L);
+
+        assertThatThrownBy(() -> orchestrator.transfer("key-5", source, target, 10_000, "Ext", TransferOrchestrator.Type.EXTERNAL))
+                .isInstanceOf(com.coreledger.domain.exception.InsufficientBalanceException.class);
+
+        verifyNoInteractions(acquirer);
+        verify(transferService, never()).executeTransfer(any(), any(), any(), anyLong(), any(), any());
+    }
+
+    @Test
+    @DisplayName("EXTERNAL executa compensação (void) na adquirente se liquidação interna falhar após autorização")
+    void externalTransferVoidsAcquirerWhenInternalSettlementFails() {
+        UUID source = UUID.randomUUID();
+        UUID target = UUID.randomUUID();
+
+        when(transferService.executeTransfer(eq("key-6"), eq(source), eq(target), eq(10_000L), any(), any()))
+                .thenThrow(new com.coreledger.domain.exception.InsufficientBalanceException("Saldo insuficiente"));
+
+        assertThatThrownBy(() -> orchestrator.transfer("key-6", source, target, 10_000, "Ext", TransferOrchestrator.Type.EXTERNAL))
+                .isInstanceOf(com.coreledger.domain.exception.InsufficientBalanceException.class);
+
+        verify(acquirer).authorizeWithFallback("key-6", 10_000L);
+        verify(acquirer).voidAuthorization("key-6", 10_000L);
+    }
 }

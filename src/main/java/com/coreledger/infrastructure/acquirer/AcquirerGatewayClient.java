@@ -1,14 +1,18 @@
 package com.coreledger.infrastructure.acquirer;
 
 import com.coreledger.domain.exception.AcquirerUnavailableException;
+import com.coreledger.domain.exception.BusinessRuleException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.ClientHttpRequestFactories;
 import org.springframework.boot.web.client.ClientHttpRequestFactorySettings;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
@@ -20,6 +24,8 @@ import java.util.Map;
  */
 @Component
 public class AcquirerGatewayClient {
+
+    private static final Logger log = LoggerFactory.getLogger(AcquirerGatewayClient.class);
 
     private final RestClient restClient;
     private final MeterRegistry meterRegistry;
@@ -44,6 +50,8 @@ public class AcquirerGatewayClient {
     public void authorizeWithFallback(String reference, long amountCents) {
         try {
             self.authorize(reference, amountCents);
+        } catch (BusinessRuleException ex) {
+            throw ex;
         } catch (Exception ex) {
             meterRegistry.counter("acquirer.fallback.total", "cause", ex.getClass().getSimpleName()).increment();
             throw new AcquirerUnavailableException("Adquirente indisponível, tente novamente mais tarde.", ex);
@@ -53,10 +61,32 @@ public class AcquirerGatewayClient {
     @Retry(name = "acquirerGateway")
     @CircuitBreaker(name = "acquirerGateway")
     public void authorize(String reference, long amountCents) {
-        restClient.post()
-                .uri("/authorize")
-                .body(Map.of("reference", reference, "amountCents", amountCents))
-                .retrieve()
-                .toBodilessEntity();
+        try {
+            restClient.post()
+                    .uri("/authorize")
+                    .header("Idempotency-Key", reference)
+                    .body(Map.of("reference", reference, "amountCents", amountCents))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException ex) {
+            throw new BusinessRuleException("Autorização recusada pela adquirente (" + ex.getStatusCode().value() + ").");
+        }
+    }
+
+    /** Compensação (estorno) melhor-esforço quando a liquidação interna falha após autorização externa. */
+    public void voidAuthorization(String reference, long amountCents) {
+        try {
+            restClient.post()
+                    .uri("/void")
+                    .header("Idempotency-Key", reference + "-void")
+                    .body(Map.of("reference", reference, "amountCents", amountCents))
+                    .retrieve()
+                    .toBodilessEntity();
+            meterRegistry.counter("acquirer.void.total", "status", "SUCCESS").increment();
+        } catch (Exception ex) {
+            meterRegistry.counter("acquirer.void.total", "status", "FAILURE").increment();
+            log.error("Falha ao estornar autorização {} na adquirente (requer conciliação manual): {}",
+                    reference, ex.getMessage());
+        }
     }
 }

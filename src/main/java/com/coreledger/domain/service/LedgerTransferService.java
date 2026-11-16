@@ -53,6 +53,24 @@ public class LedgerTransferService {
                 .register(meterRegistry);
     }
 
+    @Transactional(readOnly = true)
+    public void validateAccountsAndBalance(UUID sourceId, UUID targetId, long amountCents) {
+        if (amountCents <= 0) {
+            throw new IllegalArgumentException("O valor deve ser maior que zero.");
+        }
+        if (sourceId.equals(targetId)) {
+            throw new IllegalArgumentException("Conta de origem e destino devem ser diferentes.");
+        }
+        Account source = accountRepository.findById(sourceId)
+                .orElseThrow(() -> new AccountNotFoundException("Conta de origem não encontrada"));
+        if (!accountRepository.existsById(targetId)) {
+            throw new AccountNotFoundException("Conta de destino não encontrada");
+        }
+        if (source.getBalanceCents() < amountCents) {
+            throw new InsufficientBalanceException("Saldo insuficiente para a operação.");
+        }
+    }
+
     @Transactional
     public UUID executeTransfer(String idempotencyKey, UUID sourceId, UUID targetId, long amountCents,
                                 String description, String traceId) {

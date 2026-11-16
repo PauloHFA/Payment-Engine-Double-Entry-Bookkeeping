@@ -52,14 +52,18 @@ public class TransferOrchestrator {
 
     public UUID transfer(String idempotencyKey, UUID sourceId, UUID targetId, long amountCents,
                          String description, Type type) {
-        if (type == Type.EXTERNAL) {
-            acquirer.authorizeWithFallback(idempotencyKey, amountCents);
+        if (amountCents <= 0) {
+            throw new IllegalArgumentException("O valor deve ser maior que zero.");
+        }
+        if (sourceId.equals(targetId)) {
+            throw new IllegalArgumentException("Conta de origem e destino devem ser diferentes.");
         }
         String traceId = currentTraceId();
 
         List<UUID> ids = new ArrayList<>(List.of(sourceId, targetId));
         ids.sort(UUID::compareTo);
         List<RLock> locks = new ArrayList<>();
+        boolean acquirerAuthorized = false;
         try {
             for (UUID id : ids) {
                 RLock lock = redisson.getLock("coreledger:lock:account:" + id);
@@ -68,10 +72,23 @@ public class TransferOrchestrator {
                 }
                 locks.add(lock);
             }
+            if (type == Type.EXTERNAL) {
+                transferService.validateAccountsAndBalance(sourceId, targetId, amountCents);
+                acquirer.authorizeWithFallback(idempotencyKey, amountCents);
+                acquirerAuthorized = true;
+            }
             return executeWithRetry(idempotencyKey, sourceId, targetId, amountCents, description, traceId);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            if (acquirerAuthorized) {
+                acquirer.voidAuthorization(idempotencyKey, amountCents);
+            }
             throw new ConcurrencyFailureException("Interrompido aguardando trava da conta.", e);
+        } catch (RuntimeException e) {
+            if (acquirerAuthorized) {
+                acquirer.voidAuthorization(idempotencyKey, amountCents);
+            }
+            throw e;
         } finally {
             for (RLock lock : locks) {
                 if (lock.isHeldByCurrentThread()) {

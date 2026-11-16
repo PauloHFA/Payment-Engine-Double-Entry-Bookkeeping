@@ -54,4 +54,16 @@ class AcquirerGatewayClientTest {
         assertThat(meterRegistry.get("acquirer.fallback.total").tag("cause", "RuntimeException").counter().count())
                 .isEqualTo(1.0);
     }
+
+    @Test
+    @DisplayName("Recusa 4xx da adquirente propaga BusinessRuleException sem incrementar fallback")
+    void authorizeClientErrorPropagatesBusinessRuleWithoutFallback() {
+        doThrow(new com.coreledger.domain.exception.BusinessRuleException("Recusada"))
+                .when(proxyMock).authorize("ref-3", 2000L);
+
+        assertThatThrownBy(() -> client.authorizeWithFallback("ref-3", 2000L))
+                .isInstanceOf(com.coreledger.domain.exception.BusinessRuleException.class);
+
+        assertThat(meterRegistry.find("acquirer.fallback.total").counter()).isNull();
+    }
 }

@@ -82,11 +82,15 @@ Todos os valores monetários trafegam e são persistidos estritamente em **centa
 | Método | Endpoint | Escopo Exigido | Descrição |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/accounts` | `payment:write` | Cria uma nova conta bancária (com ou sem saldo inicial). |
+| `GET` | `/api/v1/accounts` | `ledger:read` | Lista contas paginadas (`page`, `size`). |
 | `GET` | `/api/v1/accounts/{id}` | `ledger:read` | Consulta os dados e saldo consolidado da conta. |
 | `POST` | `/api/v1/transactions` | `payment:write` | Executa transferência por partidas dobradas (`Idempotency-Key` obrigatória). |
+| `GET` | `/api/v1/transactions/{id}` | `ledger:read` | Consulta detalhes da transação e seus lançamentos contábeis. |
 | `GET` | `/api/v1/ledger/accounts/{id}/entries` | `ledger:read` | Consulta extrato contábil paginado por período. |
 | `GET` | `/api/v1/ledger/accounts/{id}/integrity` | `ledger:read` | Verifica se o saldo consolidado é idêntico à soma histórica do razão. |
-| `GET` | `/api/v1/auth/token` | *Público* | Emite token JWT para testes no Swagger (perfil dev). |
+| `GET` | `/api/v1/ledger/integrity` | `ledger:read` | Verifica a invariante global de soma zero (`SUM(CREDIT) == SUM(DEBIT)`). |
+| `POST` | `/api/v1/admin/outbox/replay-failed` | `payment:write` ou `outbox:admin` | Reenfileira eventos `outbox_events` com status `FAILED` para `PENDING`. |
+| `GET` | `/api/v1/auth/token` | *Público (apenas perfil `dev`)* | Emite token JWT para testes no Swagger (`coreledger.dev-auth.enabled=true`). |
 | `GET` | `/actuator/prometheus` | *Público* | Métricas em formato Prometheus (`ledger_transactions_total`, etc.). |
 | `GET` | `/actuator/health` | *Público* | Sondas de saúde (`liveness` e `readiness`). |
 
@@ -105,11 +109,11 @@ Suba o banco de dados PostgreSQL, o Redis e o RabbitMQ via Docker Compose:
 docker compose up -d
 ```
 
-### 2. Iniciar a aplicação Spring Boot
+### 2. Iniciar a aplicação Spring Boot (perfil `dev` para Swagger JWT local)
 ```bash
-mvn spring-boot:run
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
-A aplicação iniciará na porta **`8080`**. As migrações do Flyway (`V1` e `V2`) são executadas automaticamente.
+A aplicação iniciará na porta **`8080`**. As migrações do Flyway (`V1` e `V2`) são executadas automaticamente. Por segurança, o gerador local de tokens (`/api/v1/auth/token`) fica **desativado por padrão** e só é habilitado com `-Dspring-boot.run.profiles=dev` ou `CORELEDGER_DEV_AUTH_ENABLED=true`.
 
 ---
 
