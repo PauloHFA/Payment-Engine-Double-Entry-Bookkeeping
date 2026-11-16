@@ -1,6 +1,6 @@
-# CoreLedger — Motor Distribuído de Pagamentos e Conciliação Contábil
+# Motor-Pagamentos-Partidas-Dobradas
 
-Plataforma financeira de missão crítica desenvolvida em **Java 21** e **Spring Boot 3.3.5**, projetada para liquidações por **partidas dobradas (double-entry bookkeeping)**, garantia estrita de **idempotência**, **prevenção contra condições de corrida**, **tolerância a falhas** e **observabilidade ponta a ponta**.
+Plataforma financeira de missão crítica desenvolvida em **Java 21** e **Spring Boot 3.3.5**, projetada para liquidações por **partidas dobradas (double-entry bookkeeping)**, garantia estrita de **idempotência**, **prevenção contra condições de corrida**, **tolerância a falhas** e **observabilidade ponta a ponta** *(módulo interno / legado `CoreLedger`, pacote `com.coreledger`)*.
 
 ---
 
@@ -59,7 +59,7 @@ Plataforma financeira de missão crítica desenvolvida em **Java 21** e **Spring
 
 ## 💻 Matriz Tecnológica
 
-| Componente | Tecnologia | Papel no CoreLedger |
+| Componente | Tecnologia | Papel no Projeto |
 | :--- | :--- | :--- |
 | **Linguagem & Runtime** | Java 21 (LTS) | Virtual Threads (`threads.virtual.enabled=true`) |
 | **Framework Base** | Spring Boot 3.3.5 | Injeção de dependência, WebMVC e validação declarativa |

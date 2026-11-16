@@ -16,9 +16,9 @@ public class OpenApiConfig {
         final String schemeName = "BearerAuth";
         return new OpenAPI()
                 .info(new Info()
-                        .title("CoreLedger API - Motor de Pagamentos e Conciliação")
+                        .title("Motor-Pagamentos-Partidas-Dobradas API")
                         .version("1.0.0")
-                        .description("Documentação interativa de endpoints transacionais, auditoria e saldos."))
+                        .description("Documentação interativa de endpoints transacionais, partidas dobradas, auditoria e saldos (núcleo com.coreledger)."))
                 .addSecurityItem(new SecurityRequirement().addList(schemeName))
                 .components(new Components()
                         .addSecuritySchemes(schemeName, new SecurityScheme()

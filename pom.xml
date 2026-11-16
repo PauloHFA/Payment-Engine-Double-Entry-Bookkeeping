@@ -11,10 +11,10 @@
     </parent>
 
     <groupId>com.coreledger</groupId>
-    <artifactId>coreledger-engine</artifactId>
+    <artifactId>motor-pagamentos-partidas-dobradas</artifactId>
     <version>1.0.0</version>
-    <name>coreledger-engine</name>
-    <description>Motor distribuído de pagamentos e conciliação contábil</description>
+    <name>Motor-Pagamentos-Partidas-Dobradas</name>
+    <description>Motor distribuído de pagamentos e conciliação contábil por partidas dobradas</description>
 
     <developers>
         <developer>
