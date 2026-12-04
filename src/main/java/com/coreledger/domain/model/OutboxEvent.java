@@ -7,6 +7,7 @@ import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -46,6 +47,9 @@ public class OutboxEvent {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
+    @Column(name = "next_attempt_at", nullable = false)
+    private OffsetDateTime nextAttemptAt = OffsetDateTime.now();
+
     @Column(name = "processed_at")
     private OffsetDateTime processedAt;
 
@@ -66,10 +70,18 @@ public class OutboxEvent {
     }
 
     public void recordFailure(String error, int maxRetries) {
+        recordFailure(error, maxRetries, Duration.ofSeconds(5));
+    }
+
+    public void recordFailure(String error, int maxRetries, Duration baseBackoff) {
         this.retryCount++;
-        this.lastError = error;
+        this.lastError = error != null ? error : "Erro desconhecido";
         if (this.retryCount >= maxRetries) {
             this.status = FAILED;
+        } else {
+            long multiplier = 1L << Math.min(this.retryCount - 1, 10);
+            Duration delay = baseBackoff != null ? baseBackoff.multipliedBy(multiplier) : Duration.ZERO;
+            this.nextAttemptAt = OffsetDateTime.now().plus(delay);
         }
     }
 
@@ -82,5 +94,6 @@ public class OutboxEvent {
     public int getRetryCount() { return retryCount; }
     public String getLastError() { return lastError; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
+    public OffsetDateTime getNextAttemptAt() { return nextAttemptAt; }
     public OffsetDateTime getProcessedAt() { return processedAt; }
 }

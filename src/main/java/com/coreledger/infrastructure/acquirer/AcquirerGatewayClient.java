@@ -69,24 +69,37 @@ public class AcquirerGatewayClient {
                     .retrieve()
                     .toBodilessEntity();
         } catch (HttpClientErrorException ex) {
-            throw new BusinessRuleException("Autorização recusada pela adquirente (" + ex.getStatusCode().value() + ").");
+            int status = ex.getStatusCode().value();
+            if (isTransientOrInfraClientError(status)) {
+                throw ex;
+            }
+            throw new BusinessRuleException("Autorização recusada pela adquirente (" + status + ").");
         }
     }
 
-    /** Compensação (estorno) melhor-esforço quando a liquidação interna falha após autorização externa. */
+    /** Compensação (estorno) com retentativa automática quando a liquidação interna falha após autorização externa. */
     public void voidAuthorization(String reference, long amountCents) {
         try {
-            restClient.post()
-                    .uri("/void")
-                    .header("Idempotency-Key", reference + "-void")
-                    .body(Map.of("reference", reference, "amountCents", amountCents))
-                    .retrieve()
-                    .toBodilessEntity();
+            self.executeVoid(reference, amountCents);
             meterRegistry.counter("acquirer.void.total", "status", "SUCCESS").increment();
         } catch (Exception ex) {
             meterRegistry.counter("acquirer.void.total", "status", "FAILURE").increment();
             log.error("Falha ao estornar autorização {} na adquirente (requer conciliação manual): {}",
                     reference, ex.getMessage());
         }
+    }
+
+    @Retry(name = "acquirerGateway")
+    public void executeVoid(String reference, long amountCents) {
+        restClient.post()
+                .uri("/void")
+                .header("Idempotency-Key", reference + "-void")
+                .body(Map.of("reference", reference, "amountCents", amountCents))
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    private static boolean isTransientOrInfraClientError(int status) {
+        return status == 408 || status == 429 || status == 401 || status == 403;
     }
 }

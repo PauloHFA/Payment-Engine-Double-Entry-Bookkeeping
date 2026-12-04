@@ -1,5 +1,6 @@
 package com.coreledger.domain.repository;
 
+import com.coreledger.domain.model.GlobalLedgerTotals;
 import com.coreledger.domain.model.LedgerEntry;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,6 +24,15 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, UUID> 
             from LedgerEntry e where e.accountId = :accountId
             """)
     long sumSignedByAccount(@Param("accountId") UUID accountId);
+
+    @Query("""
+            select new com.coreledger.domain.model.GlobalLedgerTotals(
+              coalesce(sum(case when e.entryType = 'CREDIT' then e.amountCents else 0L end), 0L),
+              coalesce(sum(case when e.entryType = 'DEBIT' then e.amountCents else 0L end), 0L)
+            )
+            from LedgerEntry e
+            """)
+    GlobalLedgerTotals sumGlobalTotals();
 
     @Query("select coalesce(sum(e.amountCents), 0) from LedgerEntry e where e.entryType = 'CREDIT'")
     long sumTotalCredits();

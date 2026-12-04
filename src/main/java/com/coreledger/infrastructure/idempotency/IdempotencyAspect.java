@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,7 +38,9 @@ public class IdempotencyAspect {
 
     public static final String HEADER = "Idempotency-Key";
     static final String PREFIX = "coreledger:idemp:";
-    private static final Duration TTL = Duration.ofHours(24);
+    static final Duration IN_PROGRESS_TTL = Duration.ofSeconds(120);
+    static final Duration COMPLETED_TTL = Duration.ofHours(24);
+    private static final Logger log = LoggerFactory.getLogger(IdempotencyAspect.class);
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -57,22 +61,37 @@ public class IdempotencyAspect {
         String redisKey = buildRedisKey(currentSubject(), request.getMethod(), request.getRequestURI(), key);
         String initialValue = requestHash.isEmpty() ? "IN_PROGRESS" : "IN_PROGRESS|" + requestHash;
 
-        Boolean acquired = redisTemplate.opsForValue().setIfAbsent(redisKey, initialValue, TTL);
+        Boolean acquired = redisTemplate.opsForValue().setIfAbsent(redisKey, initialValue, IN_PROGRESS_TTL);
         if (Boolean.FALSE.equals(acquired)) {
             return replay(redisTemplate.opsForValue().get(redisKey), requestHash);
         }
         try {
             Object response = pjp.proceed();
-            redisTemplate.opsForValue().set(redisKey, serialize(response, requestHash), TTL);
+            try {
+                redisTemplate.opsForValue().set(redisKey, serialize(response, requestHash), COMPLETED_TTL);
+            } catch (Exception cacheEx) {
+                log.error("Operação concluída com sucesso, mas falhou ao gravar cache de idempotência no Redis (chave={}): {}",
+                        key, cacheEx.getMessage());
+            }
             return response;
         } catch (BusinessRuleException | IllegalArgumentException ex) {
             String failedValue = requestHash.isEmpty()
                     ? "FAILED|" + ex.getMessage()
                     : "FAILED|" + requestHash + "|" + ex.getMessage();
-            redisTemplate.opsForValue().set(redisKey, failedValue, TTL);
+            try {
+                redisTemplate.opsForValue().set(redisKey, failedValue, COMPLETED_TTL);
+            } catch (Exception cacheEx) {
+                log.warn("Falha ao gravar estado FAILED de idempotência no Redis (chave={}): {}",
+                        key, cacheEx.getMessage());
+            }
             throw ex;
         } catch (Throwable ex) {
-            redisTemplate.delete(redisKey);
+            try {
+                redisTemplate.delete(redisKey);
+            } catch (Exception deleteEx) {
+                log.warn("Falha ao limpar chave de idempotência no Redis após erro transitório (chave={}): {}",
+                        key, deleteEx.getMessage());
+            }
             throw ex;
         }
     }

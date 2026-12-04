@@ -87,4 +87,36 @@ class OutboxConsumerTest {
         assertThat(meterRegistry.get("ledger.events.consumed").counter().count()).isEqualTo(1.0);
         assertThat(meterRegistry.get("ledger.events.deduplicated").counter().count()).isEqualTo(1.0);
     }
+
+    @Test
+    @DisplayName("Libera chave de deduplicação no Redis quando processamento da mensagem falha")
+    @SuppressWarnings("unchecked")
+    void releasesDedupKeyWhenProcessingFails() {
+        org.springframework.data.redis.core.StringRedisTemplate redis =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        org.springframework.data.redis.core.ValueOperations<String, String> ops =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
+        org.mockito.Mockito.when(redis.opsForValue()).thenReturn(ops);
+        org.mockito.Mockito.when(ops.setIfAbsent(
+                org.mockito.ArgumentMatchers.eq("coreledger:outbox:consumed:msg-fail"),
+                org.mockito.ArgumentMatchers.eq("1"),
+                org.mockito.ArgumentMatchers.any(java.time.Duration.class)))
+                .thenReturn(true);
+
+        org.springframework.beans.factory.ObjectProvider<org.springframework.data.redis.core.StringRedisTemplate> provider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.mockito.Mockito.when(provider.getIfAvailable()).thenReturn(redis);
+
+        OutboxConsumer failingConsumer = new OutboxConsumer(meterRegistry, provider) {
+            @Override
+            public void onEvent(String payload, String traceId) {
+                throw new IllegalStateException("Falha transitória ao processar evento");
+            }
+        };
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> failingConsumer.onMessage("{}", "tr-1", "msg-fail"))
+                .isInstanceOf(IllegalStateException.class);
+
+        org.mockito.Mockito.verify(redis).delete("coreledger:outbox:consumed:msg-fail");
+    }
 }

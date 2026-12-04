@@ -12,13 +12,14 @@ import java.util.UUID;
 public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
 
     @Query(value = """
-            select * from outbox_events where status = 'PENDING'
+            select * from outbox_events
+            where status = 'PENDING' and next_attempt_at <= CURRENT_TIMESTAMP
             order by created_at limit :batch for update skip locked
             """, nativeQuery = true)
     List<OutboxEvent> lockPendingBatch(@Param("batch") int batch);
 
     @Modifying
-    @Query("update OutboxEvent e set e.status = 'PENDING', e.retryCount = 0, e.lastError = null where e.status = 'FAILED'")
+    @Query("update OutboxEvent e set e.status = 'PENDING', e.retryCount = 0, e.lastError = null, e.nextAttemptAt = CURRENT_TIMESTAMP where e.status = 'FAILED'")
     int replayFailedEvents();
 
     long countByStatus(String status);

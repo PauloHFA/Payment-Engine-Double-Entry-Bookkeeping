@@ -60,6 +60,20 @@ class AccountAndLedgerControllerWebTest {
     }
 
     @Test
+    void accountIntegrityUsesSingleConsistentServiceCall() throws Exception {
+        UUID accountId = UUID.randomUUID();
+        when(accountService.checkAccountIntegrity(accountId))
+                .thenReturn(new AccountService.AccountIntegrity(accountId, 12_000L, 12_000L, true));
+
+        mvc.perform(get("/api/v1/ledger/accounts/" + accountId + "/integrity")
+                        .with(jwt().authorities(() -> "SCOPE_ledger:read")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.consistent").value(true))
+                .andExpect(jsonPath("$.balanceCents").value(12000))
+                .andExpect(jsonPath("$.ledgerSumCents").value(12000));
+    }
+
+    @Test
     void replayFailedOutboxRequiresOutboxAdminScopeOnly() throws Exception {
         when(outboxRepository.replayFailedEvents()).thenReturn(3);
 

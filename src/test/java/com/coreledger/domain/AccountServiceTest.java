@@ -134,4 +134,25 @@ class AccountServiceTest {
         verify(accountRepository).findByIdNot(AccountService.TREASURY_ACCOUNT_ID, pageable);
         verify(accountRepository, never()).findAll(pageable);
     }
+
+    @Test
+    @DisplayName("Verifica integridade de conta e integridade global em consulta agregada única")
+    void checksAccountAndGlobalIntegrity() {
+        UUID accountId = UUID.randomUUID();
+        Account account = new Account(accountId, "Ana", "0009-1", 40_000);
+        when(accountRepository.findById(accountId)).thenReturn(Optional.of(account));
+        when(entryRepository.sumSignedByAccount(accountId)).thenReturn(40_000L);
+        when(entryRepository.sumGlobalTotals()).thenReturn(new com.coreledger.domain.model.GlobalLedgerTotals(90_000L, 90_000L));
+
+        AccountService.AccountIntegrity accIntegrity = accountService.checkAccountIntegrity(accountId);
+        assertThat(accIntegrity.consistent()).isTrue();
+        assertThat(accIntegrity.balanceCents()).isEqualTo(40_000L);
+        assertThat(accIntegrity.ledgerSumCents()).isEqualTo(40_000L);
+
+        var global = accountService.globalIntegrity();
+        assertThat(global.consistent()).isTrue();
+        assertThat(global.totalCreditsCents()).isEqualTo(90_000L);
+        assertThat(global.totalDebitsCents()).isEqualTo(90_000L);
+        assertThat(global.netSumCents()).isZero();
+    }
 }

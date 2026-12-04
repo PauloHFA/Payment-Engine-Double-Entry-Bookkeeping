@@ -41,19 +41,34 @@ public class OutboxConsumer {
     public void onMessage(@Payload String payload,
                           @Header(name = TRACE_HEADER, required = false) String traceId,
                           @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
-        if (messageId != null && !messageId.isBlank() && redisTemplate != null) {
+        String dedupKey = (messageId != null && !messageId.isBlank()) ? DEDUP_PREFIX + messageId : null;
+        boolean dedupKeySet = false;
+        if (dedupKey != null && redisTemplate != null) {
             try {
-                Boolean fresh = redisTemplate.opsForValue().setIfAbsent(DEDUP_PREFIX + messageId, "1", DEDUP_TTL);
+                Boolean fresh = redisTemplate.opsForValue().setIfAbsent(dedupKey, "1", DEDUP_TTL);
                 if (Boolean.FALSE.equals(fresh)) {
                     log.debug("Mensagem outbox duplicada ignorada: {}", messageId);
                     meterRegistry.counter("ledger.events.deduplicated").increment();
                     return;
                 }
+                dedupKeySet = Boolean.TRUE.equals(fresh);
             } catch (Exception e) {
                 log.warn("Falha ao consultar deduplicação no Redis para messageId {}: {}", messageId, e.getMessage());
             }
         }
-        onEvent(payload, traceId);
+        try {
+            onEvent(payload, traceId);
+        } catch (RuntimeException ex) {
+            if (dedupKeySet && redisTemplate != null) {
+                try {
+                    redisTemplate.delete(dedupKey);
+                } catch (Exception deleteEx) {
+                    log.warn("Falha ao liberar chave de deduplicação no Redis para messageId {}: {}",
+                            messageId, deleteEx.getMessage());
+                }
+            }
+            throw ex;
+        }
     }
 
     public void onEvent(String payload, String traceId) {

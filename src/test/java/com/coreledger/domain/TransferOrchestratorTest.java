@@ -175,4 +175,37 @@ class TransferOrchestratorTest {
 
         verifyNoInteractions(redisson, acquirer, transferService);
     }
+
+    @Test
+    @DisplayName("Modo watchdog usa tryLock sem lease fixo e libera locks em ordem LIFO mesmo se um unlock falhar")
+    void watchdogModeAndResilientLifoUnlock() throws InterruptedException {
+        UUID idA = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID idB = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        UUID txId = UUID.randomUUID();
+
+        RLock lockA = mock(RLock.class);
+        RLock lockB = mock(RLock.class);
+        when(lockA.tryLock(5L, TimeUnit.SECONDS)).thenReturn(true);
+        when(lockB.tryLock(5L, TimeUnit.SECONDS)).thenReturn(true);
+        when(lockA.isHeldByCurrentThread()).thenReturn(true);
+        when(lockB.isHeldByCurrentThread()).thenReturn(true);
+        doThrow(new IllegalMonitorStateException("lease expired")).when(lockB).unlock();
+
+        when(redisson.getLock("coreledger:lock:account:" + idA)).thenReturn(lockA);
+        when(redisson.getLock("coreledger:lock:account:" + idB)).thenReturn(lockB);
+        when(transferService.executeTransfer(eq("key-wd"), eq(idA), eq(idB), eq(1_000L), any(), any()))
+                .thenReturn(txId);
+
+        TransferOrchestrator watchdogOrchestrator = new TransferOrchestrator(
+                transferService, redisson, acquirer, meterRegistry, tracerProvider, 5, -1);
+
+        UUID result = watchdogOrchestrator.transfer("key-wd", idA, idB, 1_000, "Watchdog", TransferOrchestrator.Type.INTERNAL);
+
+        assertThat(result).isEqualTo(txId);
+        verify(lockA).tryLock(5L, TimeUnit.SECONDS);
+        verify(lockB).tryLock(5L, TimeUnit.SECONDS);
+        // Mesmo com falha no unlock de lockB (LIFO), lockA deve ser liberado
+        verify(lockB).unlock();
+        verify(lockA).unlock();
+    }
 }

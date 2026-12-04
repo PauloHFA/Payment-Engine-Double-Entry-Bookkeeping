@@ -3,12 +3,14 @@ package com.coreledger.domain.service;
 import com.coreledger.domain.exception.AccountNotFoundException;
 import com.coreledger.domain.exception.BusinessRuleException;
 import com.coreledger.domain.model.Account;
+import com.coreledger.domain.model.GlobalLedgerTotals;
 import com.coreledger.domain.model.LedgerEntry;
 import com.coreledger.domain.model.TransactionEntity;
 import com.coreledger.domain.repository.AccountRepository;
 import com.coreledger.domain.repository.LedgerEntryRepository;
 import com.coreledger.domain.repository.TransactionRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
@@ -79,16 +81,28 @@ public class AccountService {
         return entryRepository.findByAccountIdAndCreatedAtBetweenOrderByCreatedAtDesc(accountId, from, to, pageable);
     }
 
+    public record AccountIntegrity(UUID accountId, long balanceCents, long ledgerSumCents, boolean consistent) {
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AccountIntegrity checkAccountIntegrity(UUID accountId) {
+        Account account = get(accountId);
+        long ledgerSum = entryRepository.sumSignedByAccount(accountId);
+        return new AccountIntegrity(accountId, account.getBalanceCents(), ledgerSum,
+                account.getBalanceCents() == ledgerSum);
+    }
+
     @Transactional(readOnly = true)
     public long ledgerSum(UUID accountId) {
         get(accountId);
         return entryRepository.sumSignedByAccount(accountId);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public com.coreledger.api.dto.GlobalIntegrityResponse globalIntegrity() {
-        long credits = entryRepository.sumTotalCredits();
-        long debits = entryRepository.sumTotalDebits();
+        GlobalLedgerTotals totals = entryRepository.sumGlobalTotals();
+        long credits = totals.totalCreditsCents();
+        long debits = totals.totalDebitsCents();
         long net = credits - debits;
         return new com.coreledger.api.dto.GlobalIntegrityResponse(credits, debits, net, net == 0);
     }

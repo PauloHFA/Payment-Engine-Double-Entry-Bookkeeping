@@ -6,6 +6,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.tracing.Tracer;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.ConcurrencyFailureException;
@@ -26,6 +28,7 @@ public class TransferOrchestrator {
     public enum Type { INTERNAL, EXTERNAL }
 
     private static final int MAX_OPTIMISTIC_RETRIES = 3;
+    private static final Logger log = LoggerFactory.getLogger(TransferOrchestrator.class);
 
     private final LedgerTransferService transferService;
     private final RedissonClient redisson;
@@ -41,7 +44,7 @@ public class TransferOrchestrator {
                                 MeterRegistry meterRegistry,
                                 ObjectProvider<Tracer> tracer,
                                 @Value("${coreledger.lock.wait-seconds:15}") long lockWaitSeconds,
-                                @Value("${coreledger.lock.lease-seconds:30}") long lockLeaseSeconds) {
+                                @Value("${coreledger.lock.lease-seconds:-1}") long lockLeaseSeconds) {
         this.transferService = transferService;
         this.redisson = redisson;
         this.acquirer = acquirer;
@@ -72,7 +75,10 @@ public class TransferOrchestrator {
         try {
             for (UUID id : ids) {
                 RLock lock = redisson.getLock("coreledger:lock:account:" + id);
-                if (!lock.tryLock(lockWaitSeconds, lockLeaseSeconds, TimeUnit.SECONDS)) {
+                boolean acquired = lockLeaseSeconds <= 0
+                        ? lock.tryLock(lockWaitSeconds, TimeUnit.SECONDS) // ativa watchdog do Redisson
+                        : lock.tryLock(lockWaitSeconds, lockLeaseSeconds, TimeUnit.SECONDS);
+                if (!acquired) {
                     throw new ConcurrencyFailureException("Conta em alta concorrência, tente novamente.");
                 }
                 locks.add(lock);
@@ -95,9 +101,14 @@ public class TransferOrchestrator {
             }
             throw e;
         } finally {
-            for (RLock lock : locks) {
-                if (lock.isHeldByCurrentThread()) {
-                    lock.unlock();
+            for (int i = locks.size() - 1; i >= 0; i--) {
+                RLock lock = locks.get(i);
+                try {
+                    if (lock.isHeldByCurrentThread()) {
+                        lock.unlock();
+                    }
+                } catch (RuntimeException unlockEx) {
+                    log.warn("Falha ao liberar lock distribuído {}: {}", lock.getName(), unlockEx.getMessage());
                 }
             }
         }

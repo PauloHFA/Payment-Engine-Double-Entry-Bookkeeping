@@ -60,9 +60,9 @@ public class LedgerController {
             @ApiResponse(responseCode = "404", description = "Conta não encontrada")
     })
     public IntegrityResponse integrity(@PathVariable UUID accountId) {
-        long balance = accountService.get(accountId).getBalanceCents();
-        long sum = accountService.ledgerSum(accountId);
-        return new IntegrityResponse(accountId, balance, sum, balance == sum);
+        AccountService.AccountIntegrity result = accountService.checkAccountIntegrity(accountId);
+        return new IntegrityResponse(result.accountId(), result.balanceCents(), result.ledgerSumCents(),
+                result.consistent());
     }
 
     @GetMapping("/integrity")

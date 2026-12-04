@@ -94,7 +94,8 @@ class IdempotencyAspectTest {
         Object result = aspect.checkIdempotency(pjp);
 
         assertThat(result).isNotNull();
-        verify(valueOperations).set(eq(redisKey), contains("COMPLETED|201"), any(Duration.class));
+        verify(valueOperations).setIfAbsent(eq(redisKey), eq("IN_PROGRESS"), eq(IdempotencyAspect.IN_PROGRESS_TTL));
+        verify(valueOperations).set(eq(redisKey), contains("COMPLETED|201"), eq(IdempotencyAspect.COMPLETED_TTL));
     }
 
     @Test
@@ -224,5 +225,24 @@ class IdempotencyAspectTest {
         String txKey = IdempotencyAspect.buildRedisKey("alice", "POST", "/api/v1/transactions", "REQ-1");
         String accKey = IdempotencyAspect.buildRedisKey("alice", "POST", "/api/v1/accounts", "REQ-1");
         assertThat(txKey).isNotEqualTo(accKey);
+    }
+
+    @Test
+    @DisplayName("Falha ao gravar cache no Redis após commit bem-sucedido ainda retorna a resposta ao cliente")
+    void returnsResponseWhenRedisWriteFailsAfterCommit() throws Throwable {
+        mockRequest("K-REDIS-POST-COMMIT");
+        String redisKey = defaultRedisKey("K-REDIS-POST-COMMIT");
+        ResponseEntity<Map<String, String>> expected = ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", "tx-ok"));
+
+        when(valueOperations.setIfAbsent(eq(redisKey), eq("IN_PROGRESS"), eq(IdempotencyAspect.IN_PROGRESS_TTL)))
+                .thenReturn(true);
+        when(pjp.proceed()).thenReturn(expected);
+        doThrow(new RuntimeException("Redis timeout")).when(valueOperations)
+                .set(eq(redisKey), contains("COMPLETED|201"), eq(IdempotencyAspect.COMPLETED_TTL));
+
+        Object result = aspect.checkIdempotency(pjp);
+
+        assertThat(result).isSameAs(expected);
+        verify(redisTemplate, never()).delete(redisKey);
     }
 }

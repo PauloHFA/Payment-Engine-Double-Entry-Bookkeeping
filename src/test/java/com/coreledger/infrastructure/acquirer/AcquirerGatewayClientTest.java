@@ -66,4 +66,49 @@ class AcquirerGatewayClientTest {
 
         assertThat(meterRegistry.find("acquirer.fallback.total").counter()).isNull();
     }
+
+    @Test
+    @DisplayName("429 e 408 da adquirente são tratados como falha transitória (503) e não como regra de negócio (422)")
+    void rateLimitAndTimeoutAreNotConvertedToBusinessRule() {
+        com.github.tomakehurst.wiremock.WireMockServer wireMock = new com.github.tomakehurst.wiremock.WireMockServer(0);
+        wireMock.start();
+        try {
+            wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(
+                    com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo("/authorize"))
+                    .withHeader("Idempotency-Key", com.github.tomakehurst.wiremock.client.WireMock.equalTo("ref-429"))
+                    .willReturn(com.github.tomakehurst.wiremock.client.WireMock.aResponse().withStatus(429)));
+            wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(
+                    com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo("/authorize"))
+                    .withHeader("Idempotency-Key", com.github.tomakehurst.wiremock.client.WireMock.equalTo("ref-422"))
+                    .willReturn(com.github.tomakehurst.wiremock.client.WireMock.aResponse().withStatus(422)));
+
+            AcquirerGatewayClient realClient = new AcquirerGatewayClient(
+                    "http://localhost:" + wireMock.port(),
+                    Duration.ofSeconds(1),
+                    Duration.ofSeconds(2),
+                    meterRegistry,
+                    null);
+
+            assertThatThrownBy(() -> realClient.authorize("ref-429", 1000L))
+                    .isInstanceOf(org.springframework.web.client.HttpClientErrorException.TooManyRequests.class);
+
+            assertThatThrownBy(() -> realClient.authorize("ref-422", 1000L))
+                    .isInstanceOf(com.coreledger.domain.exception.BusinessRuleException.class);
+        } finally {
+            wireMock.stop();
+        }
+    }
+
+    @Test
+    @DisplayName("voidAuthorization delega ao proxy com retry e registra métrica de sucesso/falha")
+    void voidAuthorizationDelegatesToSelfAndTracksMetrics() {
+        doNothing().when(proxyMock).executeVoid("ref-v1", 3000L);
+        client.voidAuthorization("ref-v1", 3000L);
+        verify(proxyMock).executeVoid("ref-v1", 3000L);
+        assertThat(meterRegistry.get("acquirer.void.total").tag("status", "SUCCESS").counter().count()).isEqualTo(1.0);
+
+        doThrow(new RuntimeException("Acquirer down")).when(proxyMock).executeVoid("ref-v2", 3000L);
+        client.voidAuthorization("ref-v2", 3000L);
+        assertThat(meterRegistry.get("acquirer.void.total").tag("status", "FAILURE").counter().count()).isEqualTo(1.0);
+    }
 }

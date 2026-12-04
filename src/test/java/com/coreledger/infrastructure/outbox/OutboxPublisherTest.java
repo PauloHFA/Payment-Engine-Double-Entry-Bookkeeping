@@ -121,4 +121,33 @@ class OutboxPublisherTest {
         assertThat(bad.getRetryCount()).isEqualTo(1);
         assertThat(good.getStatus()).isEqualTo(OutboxEvent.PROCESSED);
     }
+
+    @Test
+    @DisplayName("Aplica backoff exponencial e interrompe lote ao falhar broker mesmo quando evento atinge FAILED")
+    void backoffAndBreaksBatchEvenWhenEventBecomesFailed() {
+        OutboxEvent first = new OutboxEvent("TRANSACTION", "tx-1", "TransactionCompleted", "{\"transactionId\":\"tx-1\"}");
+        OutboxEvent second = new OutboxEvent("TRANSACTION", "tx-2", "TransactionCompleted", "{\"transactionId\":\"tx-2\"}");
+        // Simula que o primeiro evento já falhou 2 vezes (maxRetries = 3)
+        first.recordFailure("erro 1", 3, java.time.Duration.ofSeconds(5));
+        assertThat(first.getNextAttemptAt()).isAfter(first.getCreatedAt());
+        first.recordFailure("erro 2", 3, java.time.Duration.ofSeconds(5));
+
+        when(outboxRepository.lockPendingBatch(10)).thenReturn(List.of(first, second));
+        doThrow(new RuntimeException("RabbitMQ Broker Down")).when(rabbitTemplate).invoke(any());
+
+        outboxPublisher.publishPending();
+
+        assertThat(first.getStatus()).isEqualTo(OutboxEvent.FAILED);
+        assertThat(second.getRetryCount()).isZero();
+        assertThat(second.getStatus()).isEqualTo(OutboxEvent.PENDING);
+        verify(rabbitTemplate, times(1)).invoke(any());
+    }
+
+    @Test
+    @DisplayName("Deriva routing key dinamicamente a partir do eventType")
+    void derivesRoutingKeyFromEventType() {
+        assertThat(OutboxPublisher.routingKeyFor("TransactionCompleted")).isEqualTo(RabbitConfig.ROUTING_KEY);
+        assertThat(OutboxPublisher.routingKeyFor("AcquirerVoidRequested")).isEqualTo("acquirer.void.requested");
+        assertThat(OutboxPublisher.routingKeyFor(null)).isEqualTo(RabbitConfig.ROUTING_KEY);
+    }
 }

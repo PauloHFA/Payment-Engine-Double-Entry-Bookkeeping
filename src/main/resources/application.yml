@@ -70,11 +70,12 @@ coreledger:
     read-timeout: 2s
   outbox:
     poll-ms: 1000
-    batch-size: 50
+    batch-size: 20
     max-retries: ${OUTBOX_MAX_RETRIES:5}
+    base-backoff: ${OUTBOX_BASE_BACKOFF:5s}
   lock:
     wait-seconds: 15
-    lease-seconds: 30
+    lease-seconds: -1
 
 resilience4j:
   circuitbreaker:
