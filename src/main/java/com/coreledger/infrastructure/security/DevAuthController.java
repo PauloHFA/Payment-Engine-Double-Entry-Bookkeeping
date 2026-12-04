@@ -32,8 +32,11 @@ public class DevAuthController {
             @RequestParam(defaultValue = "operador-financeiro") String subject,
             @Parameter(description = "Escopos OAuth2 separados por espaço (ex.: payment:write ledger:read outbox:admin metrics:read)", example = "payment:write ledger:read")
             @RequestParam(defaultValue = "payment:write ledger:read") String scope,
-            @Parameter(description = "Validade do token em horas", example = "24")
+            @Parameter(description = "Validade do token em horas (1 a 168)", example = "24")
             @RequestParam(defaultValue = "24") int expirationHours) {
+        if (expirationHours < 1 || expirationHours > 168) {
+            throw new IllegalArgumentException("expirationHours deve estar entre 1 e 168.");
+        }
         String token = devSecurityConfig.generateToken(subject, scope, expirationHours);
         return Map.of(
                 "access_token", token,

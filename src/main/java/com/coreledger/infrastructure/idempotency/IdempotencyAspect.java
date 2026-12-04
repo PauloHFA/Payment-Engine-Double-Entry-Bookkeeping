@@ -37,6 +37,7 @@ import java.util.HexFormat;
 public class IdempotencyAspect {
 
     public static final String HEADER = "Idempotency-Key";
+    public static final int MAX_KEY_LENGTH = 120;
     static final String PREFIX = "coreledger:idemp:";
     static final Duration IN_PROGRESS_TTL = Duration.ofSeconds(120);
     static final Duration COMPLETED_TTL = Duration.ofHours(24);
@@ -57,6 +58,10 @@ public class IdempotencyAspect {
         if (key == null || key.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cabeçalho Idempotency-Key ausente.");
         }
+        if (key.length() > MAX_KEY_LENGTH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Cabeçalho Idempotency-Key excede o limite máximo de " + MAX_KEY_LENGTH + " caracteres.");
+        }
         String requestHash = computeArgsHash(pjp.getArgs());
         String redisKey = buildRedisKey(currentSubject(), request.getMethod(), request.getRequestURI(), key);
         String initialValue = requestHash.isEmpty() ? "IN_PROGRESS" : "IN_PROGRESS|" + requestHash;
@@ -75,9 +80,13 @@ public class IdempotencyAspect {
             }
             return response;
         } catch (BusinessRuleException | IllegalArgumentException ex) {
+            int status = (ex instanceof IllegalArgumentException)
+                    ? HttpStatus.BAD_REQUEST.value()
+                    : HttpStatus.UNPROCESSABLE_ENTITY.value();
+            String msg = ex.getMessage() != null ? ex.getMessage() : "";
             String failedValue = requestHash.isEmpty()
-                    ? "FAILED|" + ex.getMessage()
-                    : "FAILED|" + requestHash + "|" + ex.getMessage();
+                    ? "FAILED|" + status + "|" + msg
+                    : "FAILED|" + requestHash + "|" + status + "|" + msg;
             try {
                 redisTemplate.opsForValue().set(redisKey, failedValue, COMPLETED_TTL);
             } catch (Exception cacheEx) {
@@ -110,7 +119,12 @@ public class IdempotencyAspect {
             int sep = rest.indexOf('|');
             if (sep > 0 && looksLikeHash(rest.substring(0, sep))) {
                 verifyHashMatches(rest.substring(0, sep), requestHash);
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, rest.substring(sep + 1));
+                rest = rest.substring(sep + 1);
+            }
+            int statusSep = rest.indexOf('|');
+            if (statusSep > 0 && looksLikeHttpStatus(rest.substring(0, statusSep))) {
+                int statusCode = Integer.parseInt(rest.substring(0, statusSep));
+                throw new ResponseStatusException(HttpStatus.valueOf(statusCode), rest.substring(statusSep + 1));
             }
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, rest);
         }
@@ -141,6 +155,10 @@ public class IdempotencyAspect {
     private boolean looksLikeHash(String token) {
         return token.length() == 64 && token.chars().allMatch(c ->
                 (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
+    }
+
+    private boolean looksLikeHttpStatus(String token) {
+        return token.length() == 3 && token.chars().allMatch(Character::isDigit);
     }
 
     private String computeArgsHash(Object[] args) {

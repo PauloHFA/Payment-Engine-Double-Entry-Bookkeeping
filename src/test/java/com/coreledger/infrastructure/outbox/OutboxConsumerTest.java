@@ -1,12 +1,14 @@
 package com.coreledger.infrastructure.outbox;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
-
-import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -27,24 +29,22 @@ class OutboxConsumerTest {
         String testTraceId = "trace-otel-999";
         String payload = "{\"transactionId\":\"tx-123\"}";
 
-        AtomicReference<String> mdcCaptured = new AtomicReference<>();
+        Logger logger = (Logger) LoggerFactory.getLogger(OutboxConsumer.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            consumer.onEvent(payload, testTraceId);
+        } finally {
+            logger.detachAppender(appender);
+        }
 
-        // Test subclass to capture MDC during execution
-        OutboxConsumer capturingConsumer = new OutboxConsumer(meterRegistry) {
-            @Override
-            public void onEvent(String body, String traceId) {
-                // We call super and capture MDC within
-                super.onEvent(body, traceId);
-                mdcCaptured.set(MDC.get("traceId"));
-            }
-        };
+        // Verifica que traceId estava presente no MDC no momento do log durante a execução
+        assertThat(appender.list).hasSize(1);
+        assertThat(appender.list.get(0).getMDCPropertyMap()).containsEntry("traceId", testTraceId);
 
-        capturingConsumer.onEvent(payload, testTraceId);
-
-        // MDC should be cleared after execution completes
+        // MDC deve ser limpo após a conclusão
         assertThat(MDC.get("traceId")).isNull();
-
-        // Counter should have been incremented
         assertThat(meterRegistry.get("ledger.events.consumed").counter().count()).isEqualTo(1.0);
     }
 

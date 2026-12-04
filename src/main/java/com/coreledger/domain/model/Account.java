@@ -1,5 +1,6 @@
 package com.coreledger.domain.model;
 
+import com.coreledger.domain.exception.BusinessRuleException;
 import com.coreledger.domain.exception.InsufficientBalanceException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -57,7 +58,11 @@ public class Account {
 
     public void credit(long amountCents) {
         requirePositive(amountCents);
-        balanceCents += amountCents;
+        try {
+            balanceCents = Math.addExact(balanceCents, amountCents);
+        } catch (ArithmeticException ex) {
+            throw new BusinessRuleException("Limite máximo de saldo excedido para a conta.");
+        }
     }
 
     private static void requirePositive(long amountCents) {

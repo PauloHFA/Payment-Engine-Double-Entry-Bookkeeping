@@ -3,10 +3,7 @@ package com.coreledger.api;
 import com.coreledger.api.dto.TransactionDetailsResponse;
 import com.coreledger.api.dto.TransferRequest;
 import com.coreledger.api.dto.TransferResponse;
-import com.coreledger.domain.exception.AccountNotFoundException;
-import com.coreledger.domain.model.TransactionEntity;
-import com.coreledger.domain.repository.LedgerEntryRepository;
-import com.coreledger.domain.repository.TransactionRepository;
+import com.coreledger.domain.service.TransactionQueryService;
 import com.coreledger.domain.service.TransferOrchestrator;
 import com.coreledger.infrastructure.idempotency.IdempotentEndpoint;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,16 +30,13 @@ import java.util.UUID;
 public class TransactionController {
 
     private final TransferOrchestrator orchestrator;
-    private final TransactionRepository transactionRepository;
-    private final LedgerEntryRepository ledgerEntryRepository;
+    private final TransactionQueryService transactionQueryService;
 
     public TransactionController(
             TransferOrchestrator orchestrator,
-            TransactionRepository transactionRepository,
-            LedgerEntryRepository ledgerEntryRepository) {
+            TransactionQueryService transactionQueryService) {
         this.orchestrator = orchestrator;
-        this.transactionRepository = transactionRepository;
-        this.ledgerEntryRepository = ledgerEntryRepository;
+        this.transactionQueryService = transactionQueryService;
     }
 
     @PostMapping
@@ -72,8 +66,7 @@ public class TransactionController {
     @GetMapping("/{id}")
     @Operation(summary = "Consulta detalhes da transação e seus lançamentos contábeis. Exige escopo ledger:read.")
     public TransactionDetailsResponse get(@PathVariable UUID id) {
-        TransactionEntity tx = transactionRepository.findById(id)
-                .orElseThrow(() -> new AccountNotFoundException("Transação não encontrada"));
-        return TransactionDetailsResponse.from(tx, ledgerEntryRepository.findByTransactionId(id));
+        TransactionQueryService.TransactionWithEntries details = transactionQueryService.getDetails(id);
+        return TransactionDetailsResponse.from(details.transaction(), details.entries());
     }
 }

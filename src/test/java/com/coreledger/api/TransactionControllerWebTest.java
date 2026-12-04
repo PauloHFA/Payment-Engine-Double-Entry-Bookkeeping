@@ -1,10 +1,10 @@
 package com.coreledger.api;
 
 import com.coreledger.domain.exception.InsufficientBalanceException;
+import com.coreledger.domain.exception.TransactionNotFoundException;
 import com.coreledger.domain.model.LedgerEntry;
 import com.coreledger.domain.model.TransactionEntity;
-import com.coreledger.domain.repository.LedgerEntryRepository;
-import com.coreledger.domain.repository.TransactionRepository;
+import com.coreledger.domain.service.TransactionQueryService;
 import com.coreledger.domain.service.TransferOrchestrator;
 import com.coreledger.infrastructure.security.ProblemDetailSecurityHandlers;
 import com.coreledger.infrastructure.security.SecurityConfiguration;
@@ -39,8 +39,7 @@ class TransactionControllerWebTest {
 
     @Autowired MockMvc mvc;
     @MockBean TransferOrchestrator orchestrator;
-    @MockBean TransactionRepository transactionRepository;
-    @MockBean LedgerEntryRepository ledgerEntryRepository;
+    @MockBean TransactionQueryService transactionQueryService;
     @MockBean JwtDecoder jwtDecoder;
 
     private static String body() {
@@ -68,12 +67,14 @@ class TransactionControllerWebTest {
     }
 
     @Test
-    void invalidPayloadReturns400() throws Exception {
+    void invalidPayloadReturns400WithFieldErrors() throws Exception {
         mvc.perform(post("/api/v1/transactions").header("Idempotency-Key", "k")
                         .with(jwt().authorities(() -> "SCOPE_payment:write"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amountCents\":-1}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.amountCents").exists())
+                .andExpect(jsonPath("$.errors.sourceAccountId").exists());
     }
 
     @Test
@@ -113,11 +114,11 @@ class TransactionControllerWebTest {
         UUID accA = UUID.randomUUID();
         UUID accB = UUID.randomUUID();
         TransactionEntity tx = new TransactionEntity("k-get-1", 5000L, "COMPLETED", "Teste", "tr-1");
-        when(transactionRepository.findById(tx.getId())).thenReturn(Optional.of(tx));
-        when(ledgerEntryRepository.findByTransactionId(tx.getId())).thenReturn(List.of(
-                new LedgerEntry(tx.getId(), accA, LedgerEntry.DEBIT, 5000L),
-                new LedgerEntry(tx.getId(), accB, LedgerEntry.CREDIT, 5000L)
-        ));
+        when(transactionQueryService.getDetails(tx.getId())).thenReturn(
+                new TransactionQueryService.TransactionWithEntries(tx, List.of(
+                        new LedgerEntry(tx.getId(), accA, LedgerEntry.DEBIT, 5000L),
+                        new LedgerEntry(tx.getId(), accB, LedgerEntry.CREDIT, 5000L)
+                )));
 
         mvc.perform(get("/api/v1/transactions/" + tx.getId())
                         .with(jwt().authorities(() -> "SCOPE_ledger:read")))
@@ -125,6 +126,18 @@ class TransactionControllerWebTest {
                 .andExpect(jsonPath("$.transactionId").value(tx.getId().toString()))
                 .andExpect(jsonPath("$.amountCents").value(5000))
                 .andExpect(jsonPath("$.entries.length()").value(2));
+    }
+
+    @Test
+    void getMissingTransactionReturns404() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(transactionQueryService.getDetails(id))
+                .thenThrow(new TransactionNotFoundException("Transação não encontrada"));
+
+        mvc.perform(get("/api/v1/transactions/" + id)
+                        .with(jwt().authorities(() -> "SCOPE_ledger:read")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Transação não encontrada"));
     }
 
     @Test

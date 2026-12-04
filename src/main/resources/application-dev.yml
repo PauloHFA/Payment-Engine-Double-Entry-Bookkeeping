@@ -1,3 +1,9 @@
+spring:
+  datasource:
+    password: ${DB_PASS:postgres}
+  rabbitmq:
+    password: ${RABBIT_PASS:guest}
+
 coreledger:
   dev-auth:
     enabled: true
@@ -15,3 +21,6 @@ management:
   endpoint:
     health:
       show-details: always
+  tracing:
+    sampling:
+      probability: 1.0

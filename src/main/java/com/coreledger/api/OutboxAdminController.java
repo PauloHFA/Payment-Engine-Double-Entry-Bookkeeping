@@ -1,9 +1,8 @@
 package com.coreledger.api;
 
-import com.coreledger.domain.repository.OutboxRepository;
+import com.coreledger.domain.service.OutboxAdminService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -15,17 +14,16 @@ import java.util.Map;
 @Tag(name = "Outbox (Operação)")
 public class OutboxAdminController {
 
-    private final OutboxRepository outboxRepository;
+    private final OutboxAdminService outboxAdminService;
 
-    public OutboxAdminController(OutboxRepository outboxRepository) {
-        this.outboxRepository = outboxRepository;
+    public OutboxAdminController(OutboxAdminService outboxAdminService) {
+        this.outboxAdminService = outboxAdminService;
     }
 
     @PostMapping("/replay-failed")
-    @Transactional
     @Operation(summary = "Reenfileira eventos Outbox marcados como FAILED para PENDING")
     public Map<String, Object> replayFailed() {
-        int replayed = outboxRepository.replayFailedEvents();
+        int replayed = outboxAdminService.replayFailedEvents();
         return Map.of(
                 "replayedCount", replayed,
                 "status", "PENDING"

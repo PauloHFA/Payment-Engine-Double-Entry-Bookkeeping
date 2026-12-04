@@ -71,7 +71,7 @@ Plataforma financeira de missão crítica desenvolvida em **Java 21** e **Spring
 | **Segurança** | Spring Security + OAuth2 | Resource Server stateless, validação de escopos e RFC 7807 |
 | **Observabilidade** | Micrometer + Prometheus + OTel | Métricas de negócio, rastreamento W3C e logs em JSON |
 | **Documentação Interativa** | SpringDoc OpenAPI 2.6 | Swagger UI com suporte a autenticação Bearer JWT |
-| **Qualidade & Testes** | JUnit 5 + Mockito + Testcontainers | 36 testes unitários/fatia e suíte completa de integração |
+| **Qualidade & Testes** | JUnit 5 + Mockito + Testcontainers | 70 testes unitários/fatia e suíte completa de integração |
 
 ---
 
@@ -236,7 +236,7 @@ Cobrem todas as regras de negócio, AOP, segurança, serialização e tolerânci
 ```bash
 mvn test
 ```
-**Resultado:** **36 testes automatizados, 100% aprovados em ~9 segundos.**
+**Resultado:** **70 testes automatizados, 100% aprovados.**
 
 ### 2. Testes de Integração com Containers Reais (`CoreLedgerIT.java`)
 Cenários ponta a ponta validados via **Testcontainers** (requer Docker ativo):

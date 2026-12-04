@@ -17,6 +17,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -107,7 +109,7 @@ public class LedgerTransferService {
             accountRepository.save(source);
             accountRepository.save(target);
 
-            meterRegistry.counter("ledger.transactions.total", "status", "SUCCESS").increment();
+            recordSuccessMetricAfterCommit();
             return tx.getId();
         } catch (InsufficientBalanceException ex) {
             meterRegistry.counter("ledger.transactions.total", "status", "INSUFFICIENT_FUNDS").increment();
@@ -115,6 +117,20 @@ public class LedgerTransferService {
         } catch (BusinessRuleException | AccountNotFoundException | IllegalArgumentException ex) {
             meterRegistry.counter("ledger.transactions.total", "status", "REJECTED").increment();
             throw ex;
+        }
+    }
+
+    private void recordSuccessMetricAfterCommit() {
+        Runnable increment = () -> meterRegistry.counter("ledger.transactions.total", "status", "SUCCESS").increment();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    increment.run();
+                }
+            });
+        } else {
+            increment.run();
         }
     }
 

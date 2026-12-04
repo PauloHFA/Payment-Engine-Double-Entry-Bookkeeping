@@ -167,7 +167,7 @@ class IdempotencyAspectTest {
         when(pjp.proceed()).thenThrow(new BusinessRuleException("Conta bloqueada"));
 
         assertThatThrownBy(() -> aspect.checkIdempotency(pjp)).isInstanceOf(BusinessRuleException.class);
-        verify(valueOperations).set(eq(redisKey), eq("FAILED|Conta bloqueada"), any(Duration.class));
+        verify(valueOperations).set(eq(redisKey), eq("FAILED|422|Conta bloqueada"), any(Duration.class));
     }
 
     @Test
@@ -244,5 +244,41 @@ class IdempotencyAspectTest {
 
         assertThat(result).isSameAs(expected);
         verify(redisTemplate, never()).delete(redisKey);
+    }
+
+    @Test
+    @DisplayName("Preserva HTTP 400 no replay de IllegalArgumentException em vez de converter para 422")
+    void replaysIllegalArgumentExceptionAs400() throws Throwable {
+        mockRequest("K-400");
+        String redisKey = defaultRedisKey("K-400");
+
+        when(valueOperations.setIfAbsent(eq(redisKey), eq("IN_PROGRESS"), eq(IdempotencyAspect.IN_PROGRESS_TTL)))
+                .thenReturn(true);
+        when(pjp.proceed()).thenThrow(new IllegalArgumentException("Conta de origem e destino devem ser diferentes."));
+
+        assertThatThrownBy(() -> aspect.checkIdempotency(pjp)).isInstanceOf(IllegalArgumentException.class);
+
+        org.mockito.ArgumentCaptor<String> storedCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).set(eq(redisKey), storedCaptor.capture(), eq(IdempotencyAspect.COMPLETED_TTL));
+
+        when(valueOperations.setIfAbsent(eq(redisKey), eq("IN_PROGRESS"), eq(IdempotencyAspect.IN_PROGRESS_TTL)))
+                .thenReturn(false);
+        when(valueOperations.get(redisKey)).thenReturn(storedCaptor.getValue());
+
+        assertThatThrownBy(() -> aspect.checkIdempotency(pjp))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    @DisplayName("Rejeita Idempotency-Key acima de 120 caracteres com 400 sem acessar o Redis")
+    void rejectsOversizedIdempotencyKeyWith400() {
+        mockRequest("k".repeat(121));
+
+        assertThatThrownBy(() -> aspect.checkIdempotency(pjp))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+
+        verifyNoInteractions(valueOperations);
     }
 }

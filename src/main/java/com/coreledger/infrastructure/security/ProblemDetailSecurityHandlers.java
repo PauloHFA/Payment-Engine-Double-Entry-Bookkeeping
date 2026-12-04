@@ -12,6 +12,7 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.net.URI;
 
 /** Respostas 401/403 no formato RFC 7807. */
 @Component
@@ -26,19 +27,23 @@ public class ProblemDetailSecurityHandlers implements AuthenticationEntryPoint, 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException ex)
             throws IOException {
-        write(response, ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED,
+        write(request, response, ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED,
                 "Token de acesso ausente ou inválido."));
     }
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException ex)
             throws IOException {
-        write(response, ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "Escopo insuficiente."));
+        write(request, response, ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "Escopo insuficiente."));
     }
 
-    private void write(HttpServletResponse response, ProblemDetail body) throws IOException {
+    private void write(HttpServletRequest request, HttpServletResponse response, ProblemDetail body)
+            throws IOException {
+        if (request != null && request.getRequestURI() != null && !request.getRequestURI().isBlank()) {
+            body.setInstance(URI.create(request.getRequestURI()));
+        }
         response.setStatus(body.getStatus());
-        response.setContentType("application/problem+json");
+        response.setContentType("application/problem+json;charset=UTF-8");
         objectMapper.writeValue(response.getOutputStream(), body);
     }
 }

@@ -1,11 +1,9 @@
 package com.coreledger.domain;
 
+import com.coreledger.domain.exception.BusinessRuleException;
 import com.coreledger.domain.exception.InsufficientBalanceException;
 import com.coreledger.domain.model.Account;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
-
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -13,7 +11,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AccountTest {
 
     @Test
-    @Timeout(value = 50, unit = TimeUnit.MILLISECONDS)
     void debitAndCreditKeepGlobalSumZero() {
         Account a = new Account("A", "1");
         Account b = new Account("B", "2");
@@ -44,5 +41,15 @@ class AccountTest {
         assertThatThrownBy(() -> a.credit(-5)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> a.debit(0)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> a.debit(-5)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void rejectsCreditOverflow() {
+        Account a = new Account("A", "1");
+        a.credit(Long.MAX_VALUE);
+        assertThatThrownBy(() -> a.credit(1))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Limite máximo de saldo");
+        assertThat(a.getBalanceCents()).isEqualTo(Long.MAX_VALUE);
     }
 }

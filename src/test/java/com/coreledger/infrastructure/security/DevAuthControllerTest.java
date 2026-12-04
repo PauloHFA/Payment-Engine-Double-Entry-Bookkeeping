@@ -48,4 +48,13 @@ class DevAuthControllerTest {
         assertThat(jwks).containsKey("keys");
         assertThat(jwks.get("keys")).isInstanceOf(java.util.List.class);
     }
+
+    @Test
+    @DisplayName("Rejeita expirationHours fora da faixa permitida (1 a 168)")
+    void rejectsInvalidExpirationHours() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.token("user", "ledger:read", 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.token("user", "ledger:read", 200))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

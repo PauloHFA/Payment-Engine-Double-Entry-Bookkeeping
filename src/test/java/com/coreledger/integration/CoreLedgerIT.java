@@ -174,23 +174,26 @@ class CoreLedgerIT {
         UUID a = account(10_000), b = account(0);
         int threads = 50;
         ExecutorService pool = Executors.newFixedThreadPool(threads);
-        CountDownLatch gate = new CountDownLatch(1);
-        List<Future<Integer>> futures = new ArrayList<>();
-        for (int i = 0; i < threads; i++) {
-            String key = "ca03-" + UUID.randomUUID();
-            futures.add(pool.submit(() -> {
-                gate.await();
-                return transfer(key, a, b, 2_000, "INTERNAL").getResponse().getStatus();
-            }));
-        }
-        gate.countDown();
         int created = 0, unprocessable = 0;
-        for (Future<Integer> f : futures) {
-            int s = f.get(60, TimeUnit.SECONDS);
-            if (s == 201) created++;
-            else if (s == 422) unprocessable++;
+        try {
+            CountDownLatch gate = new CountDownLatch(1);
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                String key = "ca03-" + UUID.randomUUID();
+                futures.add(pool.submit(() -> {
+                    gate.await();
+                    return transfer(key, a, b, 2_000, "INTERNAL").getResponse().getStatus();
+                }));
+            }
+            gate.countDown();
+            for (Future<Integer> f : futures) {
+                int s = f.get(60, TimeUnit.SECONDS);
+                if (s == 201) created++;
+                else if (s == 422) unprocessable++;
+            }
+        } finally {
+            pool.shutdownNow();
         }
-        pool.shutdown();
 
         assertThat(created).isEqualTo(5);
         assertThat(unprocessable).isEqualTo(45);
@@ -218,29 +221,35 @@ class CoreLedgerIT {
 
     @Test
     void ca05_circuitBreakerOpens() throws Exception {
-        UUID a = account(1_000_000), b = account(0);
-        for (int i = 0; i < 10; i++) {
-            assertThat(transfer("ca05-" + UUID.randomUUID(), a, b, 100, "EXTERNAL").getResponse().getStatus())
-                    .isEqualTo(503);
-        }
         CircuitBreaker cb = cbRegistry.circuitBreaker("acquirerGateway");
-        assertThat(cb.getState()).isEqualTo(CircuitBreaker.State.OPEN);
+        try {
+            UUID a = account(1_000_000), b = account(0);
+            for (int i = 0; i < 10; i++) {
+                assertThat(transfer("ca05-" + UUID.randomUUID(), a, b, 100, "EXTERNAL").getResponse().getStatus())
+                        .isEqualTo(503);
+            }
+            assertThat(cb.getState()).isEqualTo(CircuitBreaker.State.OPEN);
 
-        int requestsBefore = acquirer.getAllServeEvents().size();
-        long start = System.nanoTime();
-        int status = transfer("ca05-open-" + UUID.randomUUID(), a, b, 100, "EXTERNAL").getResponse().getStatus();
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+            int requestsBefore = acquirer.getAllServeEvents().size();
+            long start = System.nanoTime();
+            int status = transfer("ca05-open-" + UUID.randomUUID(), a, b, 100, "EXTERNAL").getResponse().getStatus();
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
-        assertThat(status).isEqualTo(503);
-        assertThat(elapsedMs).isLessThan(150);
-        assertThat(acquirer.getAllServeEvents().size()).isEqualTo(requestsBefore); // sem chamada de rede
-        assertThat(meters.find("acquirer.fallback.total").counters()).isNotEmpty();
-        assertThat(balance(a)).isEqualTo(1_000_000); // nada debitado
+            assertThat(status).isEqualTo(503);
+            assertThat(elapsedMs).isLessThan(150);
+            assertThat(acquirer.getAllServeEvents().size()).isEqualTo(requestsBefore); // sem chamada de rede
+            assertThat(meters.find("acquirer.fallback.total").counters()).isNotEmpty();
+            assertThat(balance(a)).isEqualTo(1_000_000); // nada debitado
+        } finally {
+            cb.reset();
+        }
     }
 
     @Test
     void ca06_observability() throws Exception {
         UUID a = account(5_000), b = account(0);
+        double consumedBefore = meters.find("ledger.events.consumed").counter() != null
+                ? meters.find("ledger.events.consumed").counter().count() : 0.0;
         assertThat(transfer("ca06-" + UUID.randomUUID(), a, b, 1_000, "INTERNAL").getResponse().getStatus())
                 .isEqualTo(201);
 
@@ -251,8 +260,11 @@ class CoreLedgerIT {
         assertThat(prom).contains("ledger_transactions_total").contains("status=\"SUCCESS\"");
 
         outboxPublisher.publishPending();
-        await().atMost(15, TimeUnit.SECONDS).untilAsserted(() ->
-                assertThat(meters.find("ledger.events.consumed").counter()).isNotNull());
+        await().atMost(15, TimeUnit.SECONDS).untilAsserted(() -> {
+            var counter = meters.find("ledger.events.consumed").counter();
+            assertThat(counter).isNotNull();
+            assertThat(counter.count()).isGreaterThan(consumedBefore);
+        });
         assertThat(jdbc.queryForObject("select count(*) from outbox_events where status = 'PENDING'", Integer.class))
                 .isZero();
     }

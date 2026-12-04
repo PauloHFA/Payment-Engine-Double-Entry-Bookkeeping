@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -54,8 +55,17 @@ public class AccountController {
     public Page<AccountResponse> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return accountService.list(PageRequest.of(page, Math.min(size, 200)))
-                .map(AccountResponse::from);
+        if (page < 0) {
+            throw new IllegalArgumentException("Parâmetro 'page' não pode ser negativo.");
+        }
+        if (size < 1) {
+            throw new IllegalArgumentException("Parâmetro 'size' deve ser maior ou igual a 1.");
+        }
+        PageRequest pageable = PageRequest.of(
+                page,
+                Math.min(size, 200),
+                Sort.by(Sort.Direction.ASC, "createdAt", "id"));
+        return accountService.list(pageable).map(AccountResponse::from);
     }
 
     @GetMapping("/{id}")

@@ -45,8 +45,17 @@ public class LedgerController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Parâmetro 'page' não pode ser negativo.");
+        }
+        if (size < 1) {
+            throw new IllegalArgumentException("Parâmetro 'size' deve ser maior ou igual a 1.");
+        }
         OffsetDateTime start = from != null ? from : OffsetDateTime.parse("1970-01-01T00:00:00Z");
         OffsetDateTime end = to != null ? to : OffsetDateTime.now().plusDays(1);
+        if (start.isAfter(end)) {
+            throw new IllegalArgumentException("Parâmetro 'from' não pode ser posterior a 'to'.");
+        }
         return accountService.statement(accountId, start, end, PageRequest.of(page, Math.min(size, 200)))
                 .map(LedgerEntryResponse::from);
     }
@@ -68,6 +77,11 @@ public class LedgerController {
     @GetMapping("/integrity")
     @Operation(summary = "Verifica a invariante global de soma zero do razão (SUM(CREDIT) == SUM(DEBIT)). Exige escopo ledger:read.")
     public GlobalIntegrityResponse globalIntegrity() {
-        return accountService.globalIntegrity();
+        AccountService.GlobalIntegrity result = accountService.globalIntegrity();
+        return new GlobalIntegrityResponse(
+                result.totalCreditsCents(),
+                result.totalDebitsCents(),
+                result.netSumCents(),
+                result.consistent());
     }
 }

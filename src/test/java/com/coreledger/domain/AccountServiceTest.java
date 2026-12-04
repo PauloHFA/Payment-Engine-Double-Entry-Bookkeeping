@@ -155,4 +155,17 @@ class AccountServiceTest {
         assertThat(global.totalDebitsCents()).isEqualTo(90_000L);
         assertThat(global.netSumCents()).isZero();
     }
+
+    @Test
+    @DisplayName("Rejeita saldo inicial negativo e lança AccountNotFoundException para conta inexistente")
+    void rejectsNegativeInitialBalanceAndMissingAccount() {
+        assertThatThrownBy(() -> accountService.create("Maria", "0010-1", -100))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("negativo");
+
+        UUID missingId = UUID.randomUUID();
+        when(accountRepository.findById(missingId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> accountService.get(missingId))
+                .isInstanceOf(AccountNotFoundException.class);
+    }
 }

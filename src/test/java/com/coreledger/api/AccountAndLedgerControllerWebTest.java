@@ -1,25 +1,28 @@
 package com.coreledger.api;
 
-import com.coreledger.api.dto.GlobalIntegrityResponse;
 import com.coreledger.domain.model.Account;
-import com.coreledger.domain.repository.OutboxRepository;
 import com.coreledger.domain.service.AccountService;
+import com.coreledger.domain.service.OutboxAdminService;
 import com.coreledger.infrastructure.security.ProblemDetailSecurityHandlers;
 import com.coreledger.infrastructure.security.SecurityConfiguration;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -33,11 +36,11 @@ class AccountAndLedgerControllerWebTest {
 
     @Autowired MockMvc mvc;
     @MockBean AccountService accountService;
-    @MockBean OutboxRepository outboxRepository;
+    @MockBean OutboxAdminService outboxAdminService;
     @MockBean JwtDecoder jwtDecoder;
 
     @Test
-    void listAccountsPaginatedWorksWithReadScope() throws Exception {
+    void listAccountsPaginatedWorksWithReadScopeAndDeterministicSort() throws Exception {
         Account acc = new Account(UUID.randomUUID(), "Maria", "0001-1", 25_000L);
         when(accountService.list(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(acc)));
 
@@ -46,11 +49,30 @@ class AccountAndLedgerControllerWebTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].accountNumber").value("0001-1"))
                 .andExpect(jsonPath("$.content[0].balanceCents").value(25000));
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(accountService).list(pageableCaptor.capture());
+        assertThat(pageableCaptor.getValue().getSort())
+                .isEqualTo(Sort.by(Sort.Direction.ASC, "createdAt", "id"));
+    }
+
+    @Test
+    void rejectsInvalidPaginationAndDateRangeWith400() throws Exception {
+        mvc.perform(get("/api/v1/accounts?page=-1&size=10")
+                        .with(jwt().authorities(() -> "SCOPE_ledger:read")))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/v1/ledger/accounts/" + UUID.randomUUID() + "/entries")
+                        .param("from", "2026-02-10T00:00:00Z")
+                        .param("to", "2026-02-01T00:00:00Z")
+                        .with(jwt().authorities(() -> "SCOPE_ledger:read")))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
     void globalIntegrityReturnsZeroSumCheck() throws Exception {
-        when(accountService.globalIntegrity()).thenReturn(new GlobalIntegrityResponse(50_000L, 50_000L, 0L, true));
+        when(accountService.globalIntegrity())
+                .thenReturn(new AccountService.GlobalIntegrity(50_000L, 50_000L, 0L, true));
 
         mvc.perform(get("/api/v1/ledger/integrity")
                         .with(jwt().authorities(() -> "SCOPE_ledger:read")))
@@ -75,7 +97,7 @@ class AccountAndLedgerControllerWebTest {
 
     @Test
     void replayFailedOutboxRequiresOutboxAdminScopeOnly() throws Exception {
-        when(outboxRepository.replayFailedEvents()).thenReturn(3);
+        when(outboxAdminService.replayFailedEvents()).thenReturn(3);
 
         mvc.perform(post("/api/v1/admin/outbox/replay-failed")
                         .with(jwt().authorities(() -> "SCOPE_ledger:read")))
@@ -95,7 +117,8 @@ class AccountAndLedgerControllerWebTest {
     @Test
     void prometheusAndSwaggerAreNotPublicByDefault() throws Exception {
         mvc.perform(get("/actuator/prometheus"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.instance").value("/actuator/prometheus"));
 
         mvc.perform(get("/actuator/prometheus")
                         .with(jwt().authorities(() -> "SCOPE_ledger:read")))
