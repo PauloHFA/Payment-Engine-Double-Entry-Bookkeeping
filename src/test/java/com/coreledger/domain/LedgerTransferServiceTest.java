@@ -153,4 +153,27 @@ class LedgerTransferServiceTest {
         assertThatThrownBy(() -> transferService.executeTransfer("key-4", sourceId, targetId, 5_000, "Pix", "trace-xyz"))
                 .isInstanceOf(AccountNotFoundException.class);
     }
+
+    @Test
+    @DisplayName("Rejeita transferência e pré-validação envolvendo a conta de Tesouraria Central")
+    void rejectsTreasuryAccountInValidationAndExecution() {
+        UUID customerId = UUID.randomUUID();
+        UUID treasuryId = com.coreledger.domain.service.AccountService.TREASURY_ACCOUNT_ID;
+
+        assertThatThrownBy(() -> transferService.validateAccountsAndBalance(treasuryId, customerId, 1_000))
+                .isInstanceOf(com.coreledger.domain.exception.BusinessRuleException.class)
+                .hasMessageContaining("Tesouraria Central");
+
+        assertThatThrownBy(() -> transferService.executeTransfer("key-t1", treasuryId, customerId, 1_000, "Teste", "tr"))
+                .isInstanceOf(com.coreledger.domain.exception.BusinessRuleException.class)
+                .hasMessageContaining("Tesouraria Central");
+
+        assertThatThrownBy(() -> transferService.executeTransfer("key-t2", customerId, treasuryId, 1_000, "Teste", "tr"))
+                .isInstanceOf(com.coreledger.domain.exception.BusinessRuleException.class)
+                .hasMessageContaining("Tesouraria Central");
+
+        verifyNoInteractions(accountRepository, transactionRepository, entryRepository, outboxRepository);
+        assertThat(meterRegistry.get("ledger.transactions.total").tag("status", "REJECTED").counter().count())
+                .isEqualTo(2.0);
+    }
 }

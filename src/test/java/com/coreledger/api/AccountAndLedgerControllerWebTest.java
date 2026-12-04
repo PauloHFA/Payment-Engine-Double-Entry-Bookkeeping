@@ -60,7 +60,7 @@ class AccountAndLedgerControllerWebTest {
     }
 
     @Test
-    void replayFailedOutboxRequiresWriteOrAdminScope() throws Exception {
+    void replayFailedOutboxRequiresOutboxAdminScopeOnly() throws Exception {
         when(outboxRepository.replayFailedEvents()).thenReturn(3);
 
         mvc.perform(post("/api/v1/admin/outbox/replay-failed")
@@ -68,9 +68,29 @@ class AccountAndLedgerControllerWebTest {
                 .andExpect(status().isForbidden());
 
         mvc.perform(post("/api/v1/admin/outbox/replay-failed")
+                        .with(jwt().authorities(() -> "SCOPE_payment:write")))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(post("/api/v1/admin/outbox/replay-failed")
                         .with(jwt().authorities(() -> "SCOPE_outbox:admin")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.replayedCount").value(3))
                 .andExpect(jsonPath("$.status").value("PENDING"));
+    }
+
+    @Test
+    void prometheusAndSwaggerAreNotPublicByDefault() throws Exception {
+        mvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(get("/actuator/prometheus")
+                        .with(jwt().authorities(() -> "SCOPE_ledger:read")))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isUnauthorized());
     }
 }

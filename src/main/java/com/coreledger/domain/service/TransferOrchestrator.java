@@ -1,5 +1,6 @@
 package com.coreledger.domain.service;
 
+import com.coreledger.domain.exception.BusinessRuleException;
 import com.coreledger.infrastructure.acquirer.AcquirerGatewayClient;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.tracing.Tracer;
@@ -57,6 +58,10 @@ public class TransferOrchestrator {
         }
         if (sourceId.equals(targetId)) {
             throw new IllegalArgumentException("Conta de origem e destino devem ser diferentes.");
+        }
+        if (AccountService.TREASURY_ACCOUNT_ID.equals(sourceId)
+                || AccountService.TREASURY_ACCOUNT_ID.equals(targetId)) {
+            throw new BusinessRuleException("Operações diretas envolvendo a conta de Tesouraria Central não são permitidas.");
         }
         String traceId = currentTraceId();
 

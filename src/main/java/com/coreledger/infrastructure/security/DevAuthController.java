@@ -30,7 +30,7 @@ public class DevAuthController {
     public Map<String, Object> token(
             @Parameter(description = "Identificador do usuário", example = "operador-financeiro")
             @RequestParam(defaultValue = "operador-financeiro") String subject,
-            @Parameter(description = "Escopos OAuth2 separados por espaço", example = "payment:write ledger:read")
+            @Parameter(description = "Escopos OAuth2 separados por espaço (ex.: payment:write ledger:read outbox:admin metrics:read)", example = "payment:write ledger:read")
             @RequestParam(defaultValue = "payment:write ledger:read") String scope,
             @Parameter(description = "Validade do token em horas", example = "24")
             @RequestParam(defaultValue = "24") int expirationHours) {

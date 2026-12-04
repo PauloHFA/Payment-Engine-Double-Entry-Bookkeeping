@@ -3,6 +3,7 @@ package com.coreledger.infrastructure.idempotency;
 import com.coreledger.domain.exception.BusinessRuleException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.aspectj.lang.ProceedingJoinPoint;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,8 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
@@ -42,12 +45,32 @@ class IdempotencyAspectTest {
         pjp = mock(ProceedingJoinPoint.class);
     }
 
+    @AfterEach
+    void tearDown() {
+        RequestContextHolder.resetRequestAttributes();
+        SecurityContextHolder.clearContext();
+    }
+
     private void mockRequest(String idempotencyKey) {
-        MockHttpServletRequest request = new MockHttpServletRequest();
+        mockRequest("POST", "/api/v1/transactions", "operador-1", idempotencyKey);
+    }
+
+    private void mockRequest(String method, String uri, String subject, String idempotencyKey) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, uri);
         if (idempotencyKey != null) {
             request.addHeader(IdempotencyAspect.HEADER, idempotencyKey);
         }
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        if (subject != null) {
+            SecurityContextHolder.getContext().setAuthentication(
+                    new TestingAuthenticationToken(subject, "n/a", "SCOPE_payment:write"));
+        } else {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private static String defaultRedisKey(String idempotencyKey) {
+        return IdempotencyAspect.buildRedisKey("operador-1", "POST", "/api/v1/transactions", idempotencyKey);
     }
 
     @Test
@@ -63,7 +86,7 @@ class IdempotencyAspectTest {
     @DisplayName("Primeira execução adquire lock IN_PROGRESS e grava COMPLETED ao concluir")
     void firstExecutionSucceeds() throws Throwable {
         mockRequest("K-123");
-        String redisKey = IdempotencyAspect.PREFIX + "K-123";
+        String redisKey = defaultRedisKey("K-123");
 
         when(valueOperations.setIfAbsent(eq(redisKey), eq("IN_PROGRESS"), any(Duration.class))).thenReturn(true);
         when(pjp.proceed()).thenReturn(ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", "tx-1")));
@@ -78,7 +101,7 @@ class IdempotencyAspectTest {
     @DisplayName("Requisição concorrente com chave IN_PROGRESS retorna 409 Conflict")
     void concurrentExecutionReturns409() {
         mockRequest("K-CONCURRENT");
-        String redisKey = IdempotencyAspect.PREFIX + "K-CONCURRENT";
+        String redisKey = defaultRedisKey("K-CONCURRENT");
 
         when(valueOperations.setIfAbsent(eq(redisKey), eq("IN_PROGRESS"), any(Duration.class))).thenReturn(false);
         when(valueOperations.get(redisKey)).thenReturn("IN_PROGRESS");
@@ -92,7 +115,7 @@ class IdempotencyAspectTest {
     @DisplayName("Reenvio com chave COMPLETED retorna resposta original com header Idempotent-Replayed")
     void replayCompletedReturnsCachedResponse() throws Throwable {
         mockRequest("K-REPLAY");
-        String redisKey = IdempotencyAspect.PREFIX + "K-REPLAY";
+        String redisKey = defaultRedisKey("K-REPLAY");
 
         when(valueOperations.setIfAbsent(eq(redisKey), eq("IN_PROGRESS"), any(Duration.class))).thenReturn(false);
         when(valueOperations.get(redisKey)).thenReturn("COMPLETED|201|{\"transactionId\":\"tx-99\"}");
@@ -110,7 +133,7 @@ class IdempotencyAspectTest {
     @DisplayName("Reenvio de operação rejeitada por regra de negócio retorna 422")
     void replayFailedBusinessRuleReturns422() {
         mockRequest("K-FAIL");
-        String redisKey = IdempotencyAspect.PREFIX + "K-FAIL";
+        String redisKey = defaultRedisKey("K-FAIL");
 
         when(valueOperations.setIfAbsent(eq(redisKey), eq("IN_PROGRESS"), any(Duration.class))).thenReturn(false);
         when(valueOperations.get(redisKey)).thenReturn("FAILED|Saldo insuficiente para a operação.");
@@ -124,7 +147,7 @@ class IdempotencyAspectTest {
     @DisplayName("Exceção transitória ou inesperada deleta a chave no Redis permitindo nova tentativa")
     void unexpectedExceptionClearsKey() throws Throwable {
         mockRequest("K-ERR");
-        String redisKey = IdempotencyAspect.PREFIX + "K-ERR";
+        String redisKey = defaultRedisKey("K-ERR");
 
         when(valueOperations.setIfAbsent(eq(redisKey), eq("IN_PROGRESS"), any(Duration.class))).thenReturn(true);
         when(pjp.proceed()).thenThrow(new RuntimeException("DB Connection Timeout"));
@@ -137,7 +160,7 @@ class IdempotencyAspectTest {
     @DisplayName("Violação de regra de negócio grava FAILED no Redis")
     void businessRuleExceptionStoresFailed() throws Throwable {
         mockRequest("K-BIZ");
-        String redisKey = IdempotencyAspect.PREFIX + "K-BIZ";
+        String redisKey = defaultRedisKey("K-BIZ");
 
         when(valueOperations.setIfAbsent(eq(redisKey), eq("IN_PROGRESS"), any(Duration.class))).thenReturn(true);
         when(pjp.proceed()).thenThrow(new BusinessRuleException("Conta bloqueada"));
@@ -150,7 +173,7 @@ class IdempotencyAspectTest {
     @DisplayName("Rejeita com 422 quando a mesma Idempotency-Key é reutilizada com payload divergente")
     void rejectsPayloadMismatchWith422() throws Throwable {
         mockRequest("K-HASH");
-        String redisKey = IdempotencyAspect.PREFIX + "K-HASH";
+        String redisKey = defaultRedisKey("K-HASH");
 
         ProceedingJoinPoint firstPjp = mock(ProceedingJoinPoint.class);
         when(firstPjp.getArgs()).thenReturn(new Object[]{Map.of("amountCents", 1000)});
@@ -171,5 +194,35 @@ class IdempotencyAspectTest {
         assertThatThrownBy(() -> aspect.checkIdempotency(secondPjp))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
+    }
+
+    @Test
+    @DisplayName("Isola chaves de idempotência entre usuários distintos impedindo vazamento cross-user")
+    void isolatesKeysAcrossDifferentSubjects() throws Throwable {
+        String keyAlice = IdempotencyAspect.buildRedisKey("alice", "POST", "/api/v1/transactions", "ORDER-1");
+        String keyBob = IdempotencyAspect.buildRedisKey("bob", "POST", "/api/v1/transactions", "ORDER-1");
+        assertThat(keyAlice).isNotEqualTo(keyBob);
+
+        mockRequest("POST", "/api/v1/transactions", "alice", "ORDER-1");
+        when(valueOperations.setIfAbsent(eq(keyAlice), eq("IN_PROGRESS"), any(Duration.class))).thenReturn(true);
+        when(pjp.proceed()).thenReturn(ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", "tx-alice")));
+        aspect.checkIdempotency(pjp);
+
+        mockRequest("POST", "/api/v1/transactions", "bob", "ORDER-1");
+        ProceedingJoinPoint bobPjp = mock(ProceedingJoinPoint.class);
+        when(valueOperations.setIfAbsent(eq(keyBob), eq("IN_PROGRESS"), any(Duration.class))).thenReturn(true);
+        when(bobPjp.proceed()).thenReturn(ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", "tx-bob")));
+        Object bobResult = aspect.checkIdempotency(bobPjp);
+
+        verify(bobPjp).proceed();
+        assertThat(((ResponseEntity<?>) bobResult).getBody()).isEqualTo(Map.of("id", "tx-bob"));
+    }
+
+    @Test
+    @DisplayName("Isola chaves de idempotência entre rotas HTTP distintas")
+    void isolatesKeysAcrossDifferentRoutes() {
+        String txKey = IdempotencyAspect.buildRedisKey("alice", "POST", "/api/v1/transactions", "REQ-1");
+        String accKey = IdempotencyAspect.buildRedisKey("alice", "POST", "/api/v1/accounts", "REQ-1");
+        assertThat(txKey).isNotEqualTo(accKey);
     }
 }

@@ -1,5 +1,7 @@
 package com.coreledger.integration;
 
+import com.coreledger.domain.service.AccountService;
+import com.coreledger.infrastructure.idempotency.IdempotencyAspect;
 import com.coreledger.infrastructure.outbox.OutboxPublisher;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -91,6 +93,7 @@ class CoreLedgerIT {
 
     static final RequestPostProcessor WRITE = jwt().authorities(() -> "SCOPE_payment:write");
     static final RequestPostProcessor READ = jwt().authorities(() -> "SCOPE_ledger:read");
+    static final RequestPostProcessor METRICS = jwt().authorities(() -> "SCOPE_metrics:read");
 
     UUID account(long initialCents) throws Exception {
         String body = """
@@ -148,7 +151,9 @@ class CoreLedgerIT {
                 Integer.class, key)).isEqualTo(1);
 
         String inProgress = "K-INPROG-" + UUID.randomUUID();
-        redisTemplate.opsForValue().set("coreledger:idemp:" + inProgress, "IN_PROGRESS");
+        redisTemplate.opsForValue().set(
+                IdempotencyAspect.buildRedisKey("user", "POST", "/api/v1/transactions", inProgress),
+                "IN_PROGRESS");
         assertThat(transfer(inProgress, a, b, 1_000, "INTERNAL").getResponse().getStatus()).isEqualTo(409);
         assertThat(balance(a)).isEqualTo(49_000);
     }
@@ -204,6 +209,10 @@ class CoreLedgerIT {
         assertThat(mvc.perform(post("/api/v1/transactions").with(READ).header("Idempotency-Key", "x")
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse().getStatus())
                 .isEqualTo(403);
+        UUID customer = account(0);
+        assertThat(transfer("ca04-treasury-" + UUID.randomUUID(), AccountService.TREASURY_ACCOUNT_ID,
+                customer, 1_000, "INTERNAL").getResponse().getStatus())
+                .isEqualTo(422);
         assertThat(jdbc.queryForObject("select count(*) from transactions", Integer.class)).isEqualTo(before);
     }
 
@@ -235,7 +244,10 @@ class CoreLedgerIT {
         assertThat(transfer("ca06-" + UUID.randomUUID(), a, b, 1_000, "INTERNAL").getResponse().getStatus())
                 .isEqualTo(201);
 
-        String prom = mvc.perform(get("/actuator/prometheus")).andReturn().getResponse().getContentAsString();
+        assertThat(mvc.perform(get("/actuator/prometheus")).andReturn().getResponse().getStatus())
+                .isEqualTo(401);
+        String prom = mvc.perform(get("/actuator/prometheus").with(METRICS))
+                .andReturn().getResponse().getContentAsString();
         assertThat(prom).contains("ledger_transactions_total").contains("status=\"SUCCESS\"");
 
         outboxPublisher.publishPending();

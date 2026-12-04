@@ -155,4 +155,24 @@ class TransferOrchestratorTest {
         verify(acquirer).authorizeWithFallback("key-6", 10_000L);
         verify(acquirer).voidAuthorization("key-6", 10_000L);
     }
+
+    @Test
+    @DisplayName("Bloqueia transferência direta tendo a Tesouraria Central como origem ou destino")
+    void rejectsTransfersInvolvingTreasuryAccount() {
+        UUID customer = UUID.randomUUID();
+
+        assertThatThrownBy(() -> orchestrator.transfer(
+                "key-treasury-src", com.coreledger.domain.service.AccountService.TREASURY_ACCOUNT_ID,
+                customer, 5_000, "Saque indevido", TransferOrchestrator.Type.INTERNAL))
+                .isInstanceOf(com.coreledger.domain.exception.BusinessRuleException.class)
+                .hasMessageContaining("Tesouraria Central");
+
+        assertThatThrownBy(() -> orchestrator.transfer(
+                "key-treasury-dst", customer, com.coreledger.domain.service.AccountService.TREASURY_ACCOUNT_ID,
+                5_000, "Crédito indevido", TransferOrchestrator.Type.EXTERNAL))
+                .isInstanceOf(com.coreledger.domain.exception.BusinessRuleException.class)
+                .hasMessageContaining("Tesouraria Central");
+
+        verifyNoInteractions(redisson, acquirer, transferService);
+    }
 }

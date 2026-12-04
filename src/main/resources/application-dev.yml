@@ -1,6 +1,15 @@
 coreledger:
   dev-auth:
     enabled: true
+  security:
+    swagger-public: true
+    prometheus-public: true
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
 
 management:
   endpoint:

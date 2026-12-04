@@ -64,7 +64,7 @@ public class AccountService {
 
     @Transactional(readOnly = true)
     public org.springframework.data.domain.Page<Account> list(org.springframework.data.domain.Pageable pageable) {
-        return accountRepository.findAll(pageable);
+        return accountRepository.findByIdNot(TREASURY_ACCOUNT_ID, pageable);
     }
 
     @Transactional(readOnly = true)

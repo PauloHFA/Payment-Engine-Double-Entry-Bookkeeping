@@ -61,6 +61,9 @@ management:
 coreledger:
   dev-auth:
     enabled: ${CORELEDGER_DEV_AUTH_ENABLED:false}
+  security:
+    swagger-public: ${CORELEDGER_SWAGGER_PUBLIC:false}
+    prometheus-public: ${CORELEDGER_PROMETHEUS_PUBLIC:false}
   acquirer:
     base-url: ${ACQUIRER_URL:http://localhost:9100}
     connect-timeout: 1s
@@ -96,5 +99,8 @@ resilience4j:
           - com.coreledger.domain.exception.BusinessRuleException
 
 springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
   swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}
     path: /swagger-ui.html

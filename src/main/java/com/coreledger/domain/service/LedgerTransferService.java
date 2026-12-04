@@ -61,6 +61,7 @@ public class LedgerTransferService {
         if (sourceId.equals(targetId)) {
             throw new IllegalArgumentException("Conta de origem e destino devem ser diferentes.");
         }
+        rejectTreasuryAccount(sourceId, targetId);
         Account source = accountRepository.findById(sourceId)
                 .orElseThrow(() -> new AccountNotFoundException("Conta de origem não encontrada"));
         if (!accountRepository.existsById(targetId)) {
@@ -86,6 +87,7 @@ public class LedgerTransferService {
             throw new IllegalArgumentException("Conta de origem e destino devem ser diferentes.");
         }
         try {
+            rejectTreasuryAccount(sourceId, targetId);
             // Locks sempre em ordem de UUID para evitar deadlock em transferências cruzadas.
             boolean sourceFirst = sourceId.compareTo(targetId) < 0;
             Account first = load(sourceFirst ? sourceId : targetId, sourceFirst ? "origem" : "destino");
@@ -113,6 +115,13 @@ public class LedgerTransferService {
         } catch (BusinessRuleException | AccountNotFoundException | IllegalArgumentException ex) {
             meterRegistry.counter("ledger.transactions.total", "status", "REJECTED").increment();
             throw ex;
+        }
+    }
+
+    private static void rejectTreasuryAccount(UUID sourceId, UUID targetId) {
+        if (AccountService.TREASURY_ACCOUNT_ID.equals(sourceId)
+                || AccountService.TREASURY_ACCOUNT_ID.equals(targetId)) {
+            throw new BusinessRuleException("Operações diretas envolvendo a conta de Tesouraria Central não são permitidas.");
         }
     }
 

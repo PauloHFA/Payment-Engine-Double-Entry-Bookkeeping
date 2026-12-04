@@ -89,9 +89,9 @@ Todos os valores monetários trafegam e são persistidos estritamente em **centa
 | `GET` | `/api/v1/ledger/accounts/{id}/entries` | `ledger:read` | Consulta extrato contábil paginado por período. |
 | `GET` | `/api/v1/ledger/accounts/{id}/integrity` | `ledger:read` | Verifica se o saldo consolidado é idêntico à soma histórica do razão. |
 | `GET` | `/api/v1/ledger/integrity` | `ledger:read` | Verifica a invariante global de soma zero (`SUM(CREDIT) == SUM(DEBIT)`). |
-| `POST` | `/api/v1/admin/outbox/replay-failed` | `payment:write` ou `outbox:admin` | Reenfileira eventos `outbox_events` com status `FAILED` para `PENDING`. |
+| `POST` | `/api/v1/admin/outbox/replay-failed` | `outbox:admin` | Reenfileira eventos `outbox_events` com status `FAILED` para `PENDING`. |
 | `GET` | `/api/v1/auth/token` | *Público (apenas perfil `dev`)* | Emite token JWT para testes no Swagger (`coreledger.dev-auth.enabled=true`). |
-| `GET` | `/actuator/prometheus` | *Público* | Métricas em formato Prometheus (`ledger_transactions_total`, etc.). |
+| `GET` | `/actuator/prometheus` | `metrics:read` *(público em `dev`)* | Métricas em formato Prometheus (`ledger_transactions_total`, etc.). |
 | `GET` | `/actuator/health` | *Público* | Sondas de saúde (`liveness` e `readiness`). |
 
 ---

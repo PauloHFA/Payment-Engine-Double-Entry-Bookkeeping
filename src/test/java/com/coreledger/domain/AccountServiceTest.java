@@ -119,4 +119,19 @@ class AccountServiceTest {
         long sum = accountService.ledgerSum(accountId);
         assertThat(sum).isEqualTo(25_000L);
     }
+
+    @Test
+    @DisplayName("Listagem de contas exclui a conta técnica de Tesouraria Central")
+    void listExcludesTreasuryAccount() {
+        PageRequest pageable = PageRequest.of(0, 20);
+        Account customer = new Account(UUID.randomUUID(), "Maria", "0001-1", 10_000);
+        when(accountRepository.findByIdNot(AccountService.TREASURY_ACCOUNT_ID, pageable))
+                .thenReturn(new PageImpl<>(List.of(customer)));
+
+        Page<Account> result = accountService.list(pageable);
+
+        assertThat(result.getContent()).containsExactly(customer);
+        verify(accountRepository).findByIdNot(AccountService.TREASURY_ACCOUNT_ID, pageable);
+        verify(accountRepository, never()).findAll(pageable);
+    }
 }

@@ -9,6 +9,8 @@ import org.aspectj.lang.annotation.Aspect;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -46,12 +48,13 @@ public class IdempotencyAspect {
 
     @Around("@annotation(com.coreledger.infrastructure.idempotency.IdempotentEndpoint)")
     public Object checkIdempotency(ProceedingJoinPoint pjp) throws Throwable {
-        String key = currentRequest().getHeader(HEADER);
+        HttpServletRequest request = currentRequest();
+        String key = request.getHeader(HEADER);
         if (key == null || key.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cabeçalho Idempotency-Key ausente.");
         }
         String requestHash = computeArgsHash(pjp.getArgs());
-        String redisKey = PREFIX + key;
+        String redisKey = buildRedisKey(currentSubject(), request.getMethod(), request.getRequestURI(), key);
         String initialValue = requestHash.isEmpty() ? "IN_PROGRESS" : "IN_PROGRESS|" + requestHash;
 
         Boolean acquired = redisTemplate.opsForValue().setIfAbsent(redisKey, initialValue, TTL);
@@ -146,6 +149,32 @@ public class IdempotencyAspect {
             return "COMPLETED|" + status + "|" + json;
         }
         return "COMPLETED|" + requestHash + "|" + status + "|" + json;
+    }
+
+    /** Monta a chave Redis isolada por sujeito autenticado, método HTTP e rota. */
+    public static String buildRedisKey(String subject, String method, String uri, String idempotencyKey) {
+        String normalizedSubject = (subject == null || subject.isBlank()) ? "anonymous" : subject;
+        String normalizedMethod = (method == null || method.isBlank()) ? "UNKNOWN" : method.toUpperCase();
+        String normalizedUri = (uri == null || uri.isBlank()) ? "/" : uri;
+        String scopeHash = sha256Hex(normalizedSubject + "\0" + normalizedMethod + "\0" + normalizedUri);
+        return PREFIX + scopeHash + ":" + idempotencyKey;
+    }
+
+    private String currentSubject() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null || auth.getName().isBlank()) {
+            return "anonymous";
+        }
+        return auth.getName();
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (Exception e) {
+            throw new IllegalStateException("Algoritmo SHA-256 indisponível", e);
+        }
     }
 
     private HttpServletRequest currentRequest() {

@@ -21,21 +21,30 @@ public class SecurityConfiguration {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             ProblemDetailSecurityHandlers handlers,
-            @Value("${coreledger.dev-auth.enabled:false}") boolean devAuthEnabled)
+            @Value("${coreledger.dev-auth.enabled:false}") boolean devAuthEnabled,
+            @Value("${coreledger.security.swagger-public:false}") boolean swaggerPublic,
+            @Value("${coreledger.security.prometheus-public:false}") boolean prometheusPublic)
             throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> {
-                    auth.requestMatchers("/actuator/health/**", "/actuator/prometheus").permitAll()
-                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    auth.requestMatchers("/actuator/health/**").permitAll();
+                    if (prometheusPublic) {
+                        auth.requestMatchers("/actuator/prometheus").permitAll();
+                    } else {
+                        auth.requestMatchers("/actuator/prometheus").hasAuthority("SCOPE_metrics:read");
+                    }
+                    if (swaggerPublic) {
+                        auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    }
                     if (devAuthEnabled) {
                         auth.requestMatchers("/api/v1/auth/**").permitAll();
                     }
                     auth.requestMatchers(HttpMethod.POST, "/api/v1/transactions/**", "/api/v1/accounts/**")
                             .hasAuthority("SCOPE_payment:write")
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/outbox/**")
-                            .hasAnyAuthority("SCOPE_payment:write", "SCOPE_outbox:admin")
+                            .hasAuthority("SCOPE_outbox:admin")
                         .requestMatchers(HttpMethod.GET, "/api/v1/ledger/**", "/api/v1/accounts/**", "/api/v1/transactions/**")
                             .hasAuthority("SCOPE_ledger:read")
                         .anyRequest().authenticated();
