@@ -35,6 +35,7 @@
         <redisson.version>3.37.0</redisson.version>
         <logstash.version>7.4</logstash.version>
         <wiremock.version>3.9.1</wiremock.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
 
     <dependencies>

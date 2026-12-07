@@ -6,20 +6,21 @@ Documento técnico consolidando as correções aplicadas, o que ainda falta impl
 
 ## Correções Já Implementadas nesta Rodada
 
-- **Hardening de segurança (`DevSecurityConfig`, `DevAuthController`, `SecurityConfiguration`, `application.yml`, `application-dev.yml`):**
-  - `coreledger.dev-auth.enabled` alterado para `matchIfMissing = false` (desativado por padrão fora do perfil `dev`).
-  - `management.endpoint.health.show-details` alterado para `when-authorized`.
-- **Consistência em transferências `EXTERNAL` (`TransferOrchestrator`, `LedgerTransferService`, `AcquirerGatewayClient`):**
-  - Pré-validação de existência das contas e saldo suficiente (`validateAccountsAndBalance`) sob lock distribuído **antes** de autorizar na adquirente externa.
-  - Compensação (`voidAuthorization` -> `POST /void`) caso a liquidação interna falhe após autorização externa.
-  - Envio de `Idempotency-Key` para a adquirente e tradução de erros `4xx` para `BusinessRuleException` (sem retry/abertura indevida do Circuit Breaker).
-- **Idempotência e tratamento de erros (`IdempotencyAspect`, `GlobalExceptionHandler`):**
-  - Validação de fingerprint SHA-256 do payload (`422` em caso de reuso da mesma `Idempotency-Key` com payload divergente).
-  - Mapeamento explícito de `DataIntegrityViolationException` -> `409 Conflict` e fallback `Exception` sanitizado -> `500` em RFC 7807.
-- **Novos endpoints e resiliência de mensageria (`TransactionController`, `AccountController`, `LedgerController`, `OutboxAdminController`, `OutboxPublisher`, `OutboxConsumer`):**
-  - `GET /api/v1/transactions/{id}`, `GET /api/v1/accounts`, `GET /api/v1/ledger/integrity` (soma zero global) e `POST /api/v1/admin/outbox/replay-failed`.
-  - Deduplicação por `messageId` no `OutboxConsumer` via Redis e não-bloqueio de lote em erro permanente de parse JSON no `OutboxPublisher`.
-- **Containerização e CI:** adicionados `Dockerfile`, `.github/workflows/ci.yml` e healthchecks no `docker-compose.yml`.
+- **Hardening de segurança (`DevSecurityConfig`, `DevAuthController`, `SecurityConfiguration`, `application.yml`, `application-dev.yml`, `ProblemDetailSecurityHandlers`):**
+  - `coreledger.dev-auth.enabled` com `matchIfMissing = false` (desativado fora de `dev`), `expirationHours` validado (`1..168`) e `management.endpoint.health.show-details=when-authorized`.
+  - `/api/v1/admin/outbox/**` restrito exclusivamente a `SCOPE_outbox:admin`, `/actuator/prometheus` exigindo `SCOPE_metrics:read` fora de `dev`, Swagger/OpenAPI desabilitados fora de `dev` e senhas padrão removidas do `application.yml`.
+- **Proteção da Tesouraria Central e consistência contábil (`TransferOrchestrator`, `LedgerTransferService`, `AccountService`, `Account`, `LedgerController`):**
+  - Bloqueio explícito de transferências envolvendo `0000-TREASURY` (origem ou destino) e exclusão da conta técnica em `GET /api/v1/accounts`.
+  - Proteção contra overflow em `Account.credit` (`Math.addExact`), validação de saldo inicial negativo, snapshots `REPEATABLE_READ` nas checagens de integridade e métrica `SUCCESS` registrada somente em `afterCommit`.
+  - Locks Redisson com watchdog ativo (`lease-seconds: -1`) e liberação resiliente em ordem LIFO.
+- **Consistência em transferências `EXTERNAL` (`TransferOrchestrator`, `AcquirerGatewayClient`):**
+  - Pré-validação de contas/saldo sob lock antes da adquirente, compensação (`voidAuthorization` -> `POST /void`) com `@Retry`, e tratamento de `408`/`429`/`401`/`403` como erros transitórios/infra (`503`) em vez de `422`.
+- **Idempotência, camadas e RFC 7807 (`IdempotencyAspect`, `GlobalExceptionHandler`, `TransactionQueryService`, `OutboxAdminService`):**
+  - Chave Redis isolada por sujeito autenticado + método + URI, limite de 120 caracteres, TTL curto (`120s`) para `IN_PROGRESS`, preservação de status HTTP no replay de falhas (`400` vs `422`) e tolerância a falha do Redis pós-commit.
+  - Paginação determinística (`createdAt, id`), validação de parâmetros e `ProblemDetail` com detalhamento de erros por campo.
+- **Resiliência do Outbox (`V3__outbox_backoff.sql`, `OutboxPublisher`, `OutboxConsumer`):**
+  - Backoff exponencial via `next_attempt_at`, interrupção imediata de lote em falha de broker, routing key derivada do `eventType` e rollback da chave de deduplicação no Redis quando o consumidor falha.
+- **Containerização, CI e testes:** `Dockerfile` com `HEALTHCHECK` e `-XX:MaxRAMPercentage=75.0`, CI com `mvn -B test` + `mvn -B verify` (Testcontainers `1.21.4` + Docker API `1.44`) e **70 testes unitários/fatia** passando.
 
 ---
 
