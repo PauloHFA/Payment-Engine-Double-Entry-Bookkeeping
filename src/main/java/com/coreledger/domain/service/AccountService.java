@@ -54,7 +54,7 @@ public class AccountService {
     }
 
     /**
-     * Cria a conta. Se houver saldo inicial, a operação é liquidada como partida dobrada
+     * Cria a conta. Se houver saldo inicial, a operação é liquidada como Double-Entry Bookkeeping
      * debitando a conta de Tesouraria Central e creditando a nova conta, mantendo a soma global zero.
      */
     @Transactional

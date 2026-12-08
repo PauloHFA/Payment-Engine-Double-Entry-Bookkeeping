@@ -3,7 +3,7 @@ WORKDIR /app
 COPY pom.xml .
 RUN mvn -B dependency:go-offline
 COPY src ./src
-RUN mvn -B package -DskipTests && cp target/motor-pagamentos-partidas-dobradas-*.jar target/app.jar
+RUN mvn -B package -DskipTests && cp target/payment-engine-double-entry-bookkeeping-*.jar target/app.jar
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app

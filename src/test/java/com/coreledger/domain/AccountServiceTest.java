@@ -58,7 +58,7 @@ class AccountServiceTest {
     }
 
     @Test
-    @DisplayName("Cria conta com saldo inicial debitando a Tesouraria em partidas dobradas")
+    @DisplayName("Cria conta com saldo inicial debitando a Tesouraria em Double-Entry Bookkeeping")
     void createAccountWithInitialBalance() {
         when(accountRepository.existsByAccountNumber("0002")).thenReturn(false);
         when(accountRepository.save(any(Account.class))).thenAnswer(invocation -> invocation.getArgument(0));

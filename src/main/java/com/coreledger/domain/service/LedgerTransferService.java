@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Executa a transferência em uma única transação ACID: partidas dobradas (DEBIT + CREDIT) e evento de Outbox.
+ * Executa a transferência em uma única transação ACID: Double-Entry Bookkeeping (DEBIT + CREDIT) e evento de Outbox.
  */
 @Service
 public class LedgerTransferService {

@@ -57,7 +57,7 @@ class LedgerTransferServiceTest {
     }
 
     @Test
-    @DisplayName("Executa transferência válida com partidas dobradas e evento Outbox")
+    @DisplayName("Executa transferência válida com Double-Entry Bookkeeping e evento Outbox")
     void executeTransferSuccess() {
         UUID sourceId = UUID.randomUUID();
         UUID targetId = UUID.randomUUID();

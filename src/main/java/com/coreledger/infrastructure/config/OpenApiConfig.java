@@ -16,9 +16,9 @@ public class OpenApiConfig {
         final String schemeName = "BearerAuth";
         return new OpenAPI()
                 .info(new Info()
-                        .title("Motor-Pagamentos-Partidas-Dobradas API")
+                        .title("Payment-Engine-Double-Entry-Bookkeeping API")
                         .version("1.0.0")
-                        .description("Documentação interativa de endpoints transacionais, partidas dobradas, auditoria e saldos (núcleo com.coreledger)."))
+                        .description("Documentação interativa de endpoints transacionais, Double-Entry Bookkeeping, auditoria e saldos (núcleo com.coreledger)."))
                 .addSecurityItem(new SecurityRequirement().addList(schemeName))
                 .components(new Components()
                         .addSecuritySchemes(schemeName, new SecurityScheme()

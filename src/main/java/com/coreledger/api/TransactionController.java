@@ -41,7 +41,7 @@ public class TransactionController {
 
     @PostMapping
     @IdempotentEndpoint
-    @Operation(summary = "Transfere valores entre contas (partidas dobradas)",
+    @Operation(summary = "Transfere valores entre contas (Double-Entry Bookkeeping)",
             description = "Exige escopo payment:write e o cabeçalho Idempotency-Key.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Transferência efetuada"),

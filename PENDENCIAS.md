@@ -1,4 +1,4 @@
-# Pendências e Próximos Passos — Motor-Pagamentos-Partidas-Dobradas
+# Pendências e Próximos Passos — Payment-Engine-Double-Entry-Bookkeeping
 
 Documento técnico consolidando as correções aplicadas, o que ainda falta implementar/validar no projeto e o que depende de ambiente externo, credenciais ou decisões suas.
 

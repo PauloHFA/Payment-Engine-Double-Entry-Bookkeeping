@@ -1,6 +1,6 @@
-# Motor-Pagamentos-Partidas-Dobradas
+# Payment-Engine-Double-Entry-Bookkeeping
 
-Plataforma financeira de missão crítica desenvolvida em **Java 21** e **Spring Boot 3.3.5**, projetada para liquidações por **partidas dobradas (double-entry bookkeeping)**, garantia estrita de **idempotência**, **prevenção contra condições de corrida**, **tolerância a falhas** e **observabilidade ponta a ponta** *(módulo interno / legado `CoreLedger`, pacote `com.coreledger`)*.
+Plataforma financeira de missão crítica desenvolvida em **Java 21** e **Spring Boot 3.3.5**, projetada para liquidações por **Double-Entry Bookkeeping**, garantia estrita de **idempotência**, **prevenção contra condições de corrida**, **tolerância a falhas** e **observabilidade ponta a ponta** *(módulo interno / legado `CoreLedger`, pacote `com.coreledger`)*.
 
 ---
 
@@ -84,7 +84,7 @@ Todos os valores monetários trafegam e são persistidos estritamente em **centa
 | `POST` | `/api/v1/accounts` | `payment:write` | Cria uma nova conta bancária (com ou sem saldo inicial). |
 | `GET` | `/api/v1/accounts` | `ledger:read` | Lista contas paginadas (`page`, `size`). |
 | `GET` | `/api/v1/accounts/{id}` | `ledger:read` | Consulta os dados e saldo consolidado da conta. |
-| `POST` | `/api/v1/transactions` | `payment:write` | Executa transferência por partidas dobradas (`Idempotency-Key` obrigatória). |
+| `POST` | `/api/v1/transactions` | `payment:write` | Executa transferência por Double-Entry Bookkeeping (`Idempotency-Key` obrigatória). |
 | `GET` | `/api/v1/transactions/{id}` | `ledger:read` | Consulta detalhes da transação e seus lançamentos contábeis. |
 | `GET` | `/api/v1/ledger/accounts/{id}/entries` | `ledger:read` | Consulta extrato contábil paginado por período. |
 | `GET` | `/api/v1/ledger/accounts/{id}/integrity` | `ledger:read` | Verifica se o saldo consolidado é idêntico à soma histórica do razão. |
@@ -198,7 +198,7 @@ Retorno:
 
 ## 🛡️ Pilares de Engenharia & Decisões de Design
 
-### 1. Invariante de Partidas Dobradas e Soma Zero Global
+### 1. Invariante de Double-Entry Bookkeeping e Soma Zero Global
 Nenhum saldo é alterado diretamente. Toda operação gera pelo menos um lançamento de `DEBIT` (-X centavos) e um lançamento de `CREDIT` (+X centavos) vinculados ao mesmo `transaction_id`.
 Mesmo a criação de contas com saldo inicial debita a conta de **Tesouraria Central** (`00000000-0000-0000-0000-000000000000`), garantindo que **a soma global de todo o razão seja rigorosamente igual a zero**.
 
@@ -240,7 +240,7 @@ mvn test
 
 ### 2. Testes de Integração com Containers Reais (`CoreLedgerIT.java`)
 Cenários ponta a ponta validados via **Testcontainers** (requer Docker ativo):
-- **CA-01 (Partidas Dobradas):** Gravação de débitos/créditos e evento no banco real.
+- **CA-01 (Double-Entry Bookkeeping):** Gravação de débitos/créditos e evento no banco real.
 - **CA-02 (Idempotência Estrita):** Resposta em cache e bloqueio de concorrência com Redis real.
 - **CA-03 (Concorrência Extrema):** **50 threads simultâneas** disputando uma conta (5 sucessos de R$ 20,00 e 45 rejeições por saldo insuficiente; saldo final exato de R$ 0,00).
 - **CA-04 (Segurança):** Bloqueio de chamadas não autenticadas (401) ou com escopo insuficiente (403).
