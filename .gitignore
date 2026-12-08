@@ -2,3 +2,5 @@ target/
 .idea/
 *.iml
 .vscode/
+load-tests/results/
+load-tests/report/
